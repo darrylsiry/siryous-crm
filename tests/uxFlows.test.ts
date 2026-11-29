@@ -355,14 +355,18 @@ describe("Outreach", () => {
 });
 
 describe("LinkedIn import and Keep Warm", () => {
-  const csv = "First Name,Last Name,Company,Connected On\nOld,Contact,Acme Inc,12 Mar 2019\nNew,Contact,Acme Inc,01 Nov 2026\n";
+  // "New" connected a few days ago, whenever the test runs: a fixed date would pass the 21-day cadence and turn overdue.
+  const recent = new Date(Date.now() - 3 * 86_400_000);
+  const recentIso = todayLocal(recent);
+  const recentCsv = `${recentIso.slice(8, 10)} ${recent.toLocaleString("en-US", { month: "short" })} ${recentIso.slice(0, 4)}`;
+  const csv = `First Name,Last Name,Company,Connected On\nOld,Contact,Acme Inc,12 Mar 2019\nNew,Contact,Acme Inc,${recentCsv}\n`;
   test("“Not yet” imports with no cadence; the dry run says how many would be overdue", () => {
     const dry = importCsvText(db, csv, { dryRun: true });
     assert.equal(dry.overdueIfKeptWarm, 1);
     importCsvText(db, csv, { keepWarm: false });
     const rows = db.prepare(`SELECT name, cadence_days, connected_on FROM people WHERE name LIKE '% Contact' ORDER BY name`).all();
     assert.deepEqual(rows, [
-      { name: "New Contact", cadence_days: null, connected_on: "2026-11-01" },
+      { name: "New Contact", cadence_days: null, connected_on: recentIso },
       { name: "Old Contact", cadence_days: null, connected_on: "2019-03-12" },
     ]);
   });

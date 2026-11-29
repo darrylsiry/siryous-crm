@@ -30,11 +30,14 @@ export default async function PipelinePage({
   const today = todayLocal();
   const quiet = new Map(opps.map((o) => [o.id, dealQuietDays(o, today)]));
 
-  const openStages = Object.entries(STAGES)
-    .filter(([, s]) => s.open)
+  // The board: the open stages, then any closed stage that keeps a column (built-in: Lost / passed).
+  // Deals in the other closed stages (won, on hold) and in unknown stages are listed below it.
+  const columns = Object.entries(STAGES)
+    .filter(([, s]) => s.column)
     .sort((a, b) => a[1].order - b[1].order);
-  const closedStages = Object.entries(STAGES).filter(([, s]) => !s.open);
-  const closed = separateKindsLast(opps.filter((o) => !STAGES[o.stage]?.open));
+  const foldedStages = Object.entries(STAGES).filter(([, s]) => !s.column);
+  const folded = separateKindsLast(opps.filter((o) => !STAGES[o.stage]?.column));
+  const openCount = opps.filter((o) => STAGES[o.stage]?.open).length;
 
   return (
     <PeopleOptions options={people.map((p) => ({ value: String(p.id), label: p.name, hint: p.company_name ?? undefined }))}>
@@ -45,7 +48,7 @@ export default async function PipelinePage({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Pipeline</h1>
           <p className="mt-1 text-sm text-stone-600">
-            {opps.length - closed.length} open {opps.length - closed.length === 1 ? "deal" : "deals"} · ★ = high priority · choosing a stage saves it
+            {openCount} open {openCount === 1 ? "deal" : "deals"} · ★ = high priority · choosing a stage saves it
           </p>
         </div>
         <a href="/pipeline?add=1#add" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700">
@@ -109,12 +112,12 @@ export default async function PipelinePage({
       </details>
 
       <div className="full-bleed -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-2 sm:snap-none sm:px-2">
-        {openStages.map(([key, s]) => {
+        {columns.map(([key, s]) => {
           const items = separateKindsLast(opps.filter((o) => o.stage === key));
           return (
             <div
               key={key}
-              className={`w-72 max-w-[85vw] shrink-0 snap-start rounded-xl border border-stone-200 border-t-4 bg-stone-100/60 md:w-auto md:min-w-60 md:max-w-none md:flex-1 ${s.color}`}
+              className={`w-72 max-w-[85vw] shrink-0 snap-start rounded-xl border border-stone-200 border-t-4 md:w-auto md:min-w-60 md:max-w-none md:flex-1 ${s.open ? "bg-stone-100/60" : "bg-stone-50"} ${s.color}`}
             >
               <header className="px-3 py-2.5">
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-600">
@@ -133,13 +136,13 @@ export default async function PipelinePage({
         })}
       </div>
 
-      {closed.length > 0 && (
+      {folded.length > 0 && (
         <details className="rounded-xl border border-stone-200 bg-white" open={sp.show === "closed" || undefined}>
           <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-stone-600 select-none">
-            {closedStages.map(([, s]) => s.icon).join(" ")} Closed / on hold ({closed.length})
+            {foldedStages.map(([, s]) => s.icon).join(" ")} {foldedStages.map(([, s]) => s.label).join(" · ") || "Other"} ({folded.length})
           </summary>
           <div className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
-            {closed.map((o) => (
+            {folded.map((o) => (
               <OpportunityCard key={o.id} o={o} />
             ))}
           </div>

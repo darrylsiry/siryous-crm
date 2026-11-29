@@ -202,10 +202,10 @@ export function dealQuietLabel(days: number | null): { text: string; tone: strin
   return { text, tone: days > DEAL_COLD_DAYS ? "text-red-700" : days > DEAL_QUIET_DAYS ? "text-amber-700" : "text-stone-500" };
 }
 
-/** Deep link to an opportunity's card on the pipeline board (closed/on-hold cards live in a collapsed section). */
+/** Deep link to an opportunity's card on the pipeline board (stages without a column, such as won and on hold, live in a collapsed section). */
 export function opportunityHref(o: { id: number; stage: string }): string {
-  const open = STAGES[o.stage]?.open ?? true;
-  return `/pipeline${open ? "" : "?show=closed"}#opp-${o.id}`;
+  const onBoard = STAGES[o.stage]?.column ?? false;
+  return `/pipeline${onBoard ? "" : "?show=closed"}#opp-${o.id}`;
 }
 
 export function opportunitiesFor(opts: { personId?: number; companyId?: number }): OpportunityJoined[] {

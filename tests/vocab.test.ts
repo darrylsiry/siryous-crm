@@ -52,8 +52,11 @@ describe("defaults", () => {
     });
     assert.equal(v.status.lost.keepWarm, false);
     assert.deepEqual(v.buckets.this_week, { label: "Dated — this week & upcoming", icon: "🟡", order: 2 });
-    assert.deepEqual(v.stages.scoping, { label: "Scoping / proposal", icon: "📐", color: "border-t-amber-400", order: 2, open: true });
+    assert.deepEqual(v.stages.scoping, { label: "Scoping / proposal", icon: "📐", color: "border-t-amber-400", order: 2, open: true, column: true });
     assert.equal(v.stages.won.open, false);
+    // Lost / passed is closed but keeps a column on the board; won and on hold are listed below it.
+    assert.deepEqual([v.stages.lost.open, v.stages.lost.column], [false, true]);
+    assert.deepEqual([v.stages.won.column, v.stages.on_hold.column], [false, false]);
     assert.deepEqual(v.kinds.referral, { label: "Referral", badge: "bg-teal-50 text-teal-700 ring-teal-600/20", separate: false, card: null });
     assert.deepEqual(v.kinds.job, {
       label: "Job opportunity",
@@ -238,5 +241,21 @@ describe("lists the app builds from the vocabulary", () => {
 
   test("custom strengths are what the MCP server's enum is built from", () => {
     assert.deepEqual([...custom.strengths], ["Unknown", "Close"]);
+  });
+});
+
+describe("pipeline columns from the vocabulary", () => {
+  test("a closed stage gets a column only when asked; an open one always has one", () => {
+    const v = mergeVocab({
+      stages: {
+        lost: { column: false },
+        on_hold: { column: true },
+        pilot: { label: "Pilot", open: true, column: false },
+      },
+    });
+    assert.equal(v.stages.lost.column, false, "the built-in column can be turned off");
+    assert.equal(v.stages.on_hold.column, true, "and another closed stage given one");
+    assert.equal(v.stages.pilot.column, true, "an open stage is always on the board");
+    assert.equal(v.stages.on_hold.open, false, "a column doesn't make a stage count as open");
   });
 });

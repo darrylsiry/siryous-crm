@@ -214,7 +214,9 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   mistake; a card with nobody linked says so. **Add deal** on a profile brings
   you back to that profile. ★ marks the important ones. Job opportunities are listed after
   everything else in each column, on a tinted card, so a job search stays
-  apart from business development at a glance.
+  apart from business development at a glance. Deals you lost or passed on
+  have their own column at the end of the board; won and on-hold deals are
+  listed in a folded section below it.
 - **Actions** — everything you have promised or are waiting for, grouped by
   urgency (overdue, this week, awaiting the other party, high potential, keep
   warm, missing details). Items carry a real due date — the one **Due** box

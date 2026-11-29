@@ -35,6 +35,8 @@ export interface StageEntry {
   color: string;
   order: number;
   open: boolean;
+  /** Has a column on the pipeline board: every open stage, and a closed one marked "column" (built-in: lost). */
+  column: boolean;
 }
 export interface KindEntry {
   label: string;
