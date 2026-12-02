@@ -9,8 +9,8 @@ import StaleNotice from "@/components/StaleNotice";
 import SearchSelect from "@/components/SearchSelect";
 import { CompanyOptions, PeopleOptions } from "@/components/PeoplePicker";
 import KeepTypedForm from "@/components/KeepTypedForm";
-import { PipelineColumns, ShowColumnsSwitch } from "@/components/PipelineColumns";
-import { HIDE_COLUMNS_COOKIE } from "@/lib/pipelineView";
+import { BoardColumn, PipelineColumns, ShowColumnSwitch } from "@/components/PipelineColumns";
+import { HIDE_COLUMNS_COOKIE, hiddenColumns } from "@/lib/pipelineView";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
@@ -41,15 +41,15 @@ export default async function PipelinePage({
   const foldedStages = Object.entries(STAGES).filter(([, s]) => !s.column);
   const folded = separateKindsLast(opps.filter((o) => !STAGES[o.stage]?.column));
   const openCount = opps.filter((o) => STAGES[o.stage]?.open).length;
-  // Columns the "Show …" switch can hide (built-in: Engaged — active, Lost / passed); kept per browser.
+  // Columns with their own show/hide switch (built-in: Engaged — active, Lost / passed); kept per browser.
   const hideable = columns.filter(([, s]) => s.hideable);
-  const hideableCount = opps.filter((o) => STAGES[o.stage]?.hideable).length;
-  const hideColumns = hideable.length > 0 && (await cookies()).get(HIDE_COLUMNS_COOKIE)?.value === "1";
+  const hidden = hiddenColumns((await cookies()).get(HIDE_COLUMNS_COOKIE)?.value, hideable.map(([k]) => k));
 
   return (
     <PeopleOptions options={people.map((p) => ({ value: String(p.id), label: p.name, hint: p.company_name ?? undefined }))}>
     <CompanyOptions options={companies.map((c) => ({ value: String(c.id), label: c.name }))}>
-    <PipelineColumns initialHidden={hideColumns} className="space-y-6">
+    <PipelineColumns initialHidden={hidden}>
+    <div className="space-y-6">
       {sp.stale ? <StaleNotice href="/pipeline" /> : null}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -60,7 +60,12 @@ export default async function PipelinePage({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {hideable.length > 0 ? (
-            <ShowColumnsSwitch label={hideable.map(([, s]) => `${s.icon} ${s.label}`).join(" and ")} hiddenCount={hideableCount} />
+            <div role="group" aria-label="Show columns" className="flex flex-wrap items-center gap-1">
+              <span className="text-sm text-stone-500">Show</span>
+              {hideable.map(([key, s]) => (
+                <ShowColumnSwitch key={key} stage={key} label={`${s.icon} ${s.label}`} count={opps.filter((o) => o.stage === key).length} />
+              ))}
+            </div>
           ) : null}
           <a href="/pipeline?add=1#add" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700">
             ＋ Add deal
@@ -127,9 +132,10 @@ export default async function PipelinePage({
         {columns.map(([key, s]) => {
           const items = separateKindsLast(opps.filter((o) => o.stage === key));
           return (
-            <div
+            <BoardColumn
               key={key}
-              className={`w-72 max-w-[85vw] shrink-0 snap-start rounded-xl border border-stone-200 border-t-4 md:w-auto md:min-w-60 md:max-w-none md:flex-1 ${s.open ? "bg-stone-100/60" : "bg-stone-50"} ${s.color} ${s.hideable ? "group-data-[hide-columns]/pipeline:hidden" : ""}`}
+              stage={key}
+              className={`w-72 max-w-[85vw] shrink-0 snap-start rounded-xl border border-stone-200 border-t-4 md:w-auto md:min-w-60 md:max-w-none md:flex-1 ${s.open ? "bg-stone-100/60" : "bg-stone-50"} ${s.color}`}
             >
               <header className="px-3 py-2.5">
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-600">
@@ -143,7 +149,7 @@ export default async function PipelinePage({
                 ))}
                 {!items.length && <p className="px-2 pb-2 text-xs italic text-stone-500">Empty</p>}
               </div>
-            </div>
+            </BoardColumn>
           );
         })}
       </div>
@@ -161,6 +167,7 @@ export default async function PipelinePage({
         </details>
       )}
 
+    </div>
     </PipelineColumns>
     </CompanyOptions>
     </PeopleOptions>

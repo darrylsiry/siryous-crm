@@ -13,7 +13,7 @@
     "A kind with \"separate\": true (built-in: job) is listed after the others on the pipeline board, on a card tinted in its colour.",
     "A stage with \"open\": false is closed: not counted as an open deal, and listed in a folded section under the pipeline board,",
     "unless it also has \"column\": true (built-in: lost), which gives it its own column at the end of the board.",
-    "A column with \"hideable\": true (built-in: engaged, lost) can be hidden with the \"Show …\" switch above the pipeline board.",
+    "A column with \"hideable\": true (built-in: engaged, lost) gets its own show/hide switch above the pipeline board.",
     "Restart the app and the MCP server after changing this file."
   ],
   "status": {

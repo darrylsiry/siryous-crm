@@ -19,6 +19,7 @@ import {
   palette,
   statusRankSql,
 } from "../lib/vocab.mjs";
+import { hiddenColumns } from "../lib/pipelineView";
 import { BUCKETS, DEFAULT_CADENCE, KINDS, STAGES, STATUS, STRENGTHS } from "../lib/db";
 import { buildIntakePrompt, buildLogPrompt } from "../lib/ai";
 import { buildCoachReplyPrompt } from "../lib/coachai";
@@ -259,7 +260,7 @@ describe("pipeline columns from the vocabulary", () => {
     assert.equal(v.stages.on_hold.open, false, "a column doesn't make a stage count as open");
   });
 
-  test("the switch hides Engaged and Lost by default; only a column can be hideable", () => {
+  test("Engaged and Lost have show/hide switches by default; only a column can be hideable", () => {
     const built = mergeVocab({});
     const hideable = Object.keys(built.stages).filter((k) => built.stages[k].hideable);
     assert.deepEqual(hideable, ["engaged", "lost"]);
@@ -274,5 +275,15 @@ describe("pipeline columns from the vocabulary", () => {
     assert.equal(v.stages.scoping.hideable, true, "and another column made hideable");
     assert.equal(v.stages.won.hideable, false, "a stage with no column has nothing to hide");
     assert.equal(mergeVocab({ stages: { lost: { column: false } } }).stages.lost.hideable, false);
+  });
+
+  test("the hidden-columns cookie hides only hideable columns, each on its own", () => {
+    const hideable = ["engaged", "lost"];
+    assert.deepEqual(hiddenColumns(undefined, hideable), []);
+    assert.deepEqual(hiddenColumns("", hideable), []);
+    assert.deepEqual(hiddenColumns("lost", hideable), ["lost"]);
+    assert.deepEqual(hiddenColumns("lost,engaged", hideable), ["engaged", "lost"], "in board order");
+    assert.deepEqual(hiddenColumns("1", hideable), [], "the old single-switch value hides nothing");
+    assert.deepEqual(hiddenColumns("identified,lost,gone", hideable), ["lost"], "other keys are ignored");
   });
 });

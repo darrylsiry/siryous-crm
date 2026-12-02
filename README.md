@@ -216,10 +216,10 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   everything else in each column, on a tinted card, so a job search stays
   apart from business development at a glance. Deals you lost or passed on
   have their own column at the end of the board; won and on-hold deals are
-  listed in a folded section below it. The **Show Engaged — active and Lost /
-  passed** switch above the board hides those two columns to keep the board on
-  deals still in pursuit; it says how many deals it is hiding, and each browser
-  remembers the choice.
+  listed in a folded section below it. The **Show** switches above the board hide
+  the Engaged — active and Lost / passed columns, each on its own, to keep the
+  board on deals still in pursuit; a switch that is off says how many deals it
+  is hiding, and each browser remembers the choice.
 - **Actions** — everything you have promised or are waiting for, grouped by
   urgency (overdue, this week, awaiting the other party, high potential, keep
   warm, missing details). Items carry a real due date — the one **Due** box

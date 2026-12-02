@@ -37,7 +37,7 @@ export interface StageEntry {
   open: boolean;
   /** Has a column on the pipeline board: every open stage, and a closed one marked "column" (built-in: lost). */
   column: boolean;
-  /** A column the board's "Show …" switch can hide (built-in: engaged, lost). */
+  /** A column with its own show/hide switch above the board (built-in: engaged, lost). */
   hideable: boolean;
 }
 export interface KindEntry {
