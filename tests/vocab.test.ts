@@ -52,7 +52,7 @@ describe("defaults", () => {
     });
     assert.equal(v.status.lost.keepWarm, false);
     assert.deepEqual(v.buckets.this_week, { label: "Dated — this week & upcoming", icon: "🟡", order: 2 });
-    assert.deepEqual(v.stages.scoping, { label: "Scoping / proposal", icon: "📐", color: "border-t-amber-400", order: 2, open: true, column: true });
+    assert.deepEqual(v.stages.scoping, { label: "Scoping / proposal", icon: "📐", color: "border-t-amber-400", order: 2, open: true, column: true, hideable: false });
     assert.equal(v.stages.won.open, false);
     // Lost / passed is closed but keeps a column on the board; won and on hold are listed below it.
     assert.deepEqual([v.stages.lost.open, v.stages.lost.column], [false, true]);
@@ -257,5 +257,22 @@ describe("pipeline columns from the vocabulary", () => {
     assert.equal(v.stages.on_hold.column, true, "and another closed stage given one");
     assert.equal(v.stages.pilot.column, true, "an open stage is always on the board");
     assert.equal(v.stages.on_hold.open, false, "a column doesn't make a stage count as open");
+  });
+
+  test("the switch hides Engaged and Lost by default; only a column can be hideable", () => {
+    const built = mergeVocab({});
+    const hideable = Object.keys(built.stages).filter((k) => built.stages[k].hideable);
+    assert.deepEqual(hideable, ["engaged", "lost"]);
+    const v = mergeVocab({
+      stages: {
+        engaged: { hideable: false },
+        scoping: { hideable: true },
+        won: { hideable: true },
+      },
+    });
+    assert.equal(v.stages.engaged.hideable, false, "the built-in can be turned off");
+    assert.equal(v.stages.scoping.hideable, true, "and another column made hideable");
+    assert.equal(v.stages.won.hideable, false, "a stage with no column has nothing to hide");
+    assert.equal(mergeVocab({ stages: { lost: { column: false } } }).stages.lost.hideable, false);
   });
 });

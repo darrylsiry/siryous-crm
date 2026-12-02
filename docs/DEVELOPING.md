@@ -351,7 +351,10 @@ opportunity") is listed after the other kinds in each pipeline column, on a
 card tinted in its colour, so a job search stays apart from business
 development. A closed stage with `"column": true` (built-in: `lost`, "Lost /
 passed") keeps its own column at the end of the pipeline board instead of the
-folded list below it; it still doesn't count as an open deal. A status's `rank` sets its place in the People and Companies lists
+folded list below it; it still doesn't count as an open deal. A column with
+`"hideable": true` (built-in: `engaged` and `lost`) is one the board's "Show …"
+switch can hide; the choice is kept per browser in the `crm_pipeline_hide`
+cookie. A status's `rank` sets its place in the People and Companies lists
 (`order` sets it in pickers and legends), and `"keepWarm": false` (built-in:
 `lost`) leaves it out of Keep Warm; the sidebar legend, the Keep Warm footer
 and the map's colours are all built from the vocabulary.

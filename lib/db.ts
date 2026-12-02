@@ -35,7 +35,7 @@ export const PICKABLE_BUCKETS: typeof BUCKETS = Object.fromEntries(Object.entrie
 
 export const STRENGTHS: readonly string[] = VOCAB.strengths;
 
-export const STAGES: Record<string, { label: string; icon: string; color: string; order: number; open: boolean; column: boolean }> = VOCAB.stages;
+export const STAGES: Record<string, { label: string; icon: string; color: string; order: number; open: boolean; column: boolean; hideable: boolean }> = VOCAB.stages;
 
 export const KINDS: Record<string, { label: string; badge: string; separate: boolean; card: string | null }> = VOCAB.kinds;
 

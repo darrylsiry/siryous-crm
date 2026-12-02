@@ -9,6 +9,9 @@ import StaleNotice from "@/components/StaleNotice";
 import SearchSelect from "@/components/SearchSelect";
 import { CompanyOptions, PeopleOptions } from "@/components/PeoplePicker";
 import KeepTypedForm from "@/components/KeepTypedForm";
+import { PipelineColumns, ShowColumnsSwitch } from "@/components/PipelineColumns";
+import { HIDE_COLUMNS_COOKIE } from "@/lib/pipelineView";
+import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -38,11 +41,15 @@ export default async function PipelinePage({
   const foldedStages = Object.entries(STAGES).filter(([, s]) => !s.column);
   const folded = separateKindsLast(opps.filter((o) => !STAGES[o.stage]?.column));
   const openCount = opps.filter((o) => STAGES[o.stage]?.open).length;
+  // Columns the "Show …" switch can hide (built-in: Engaged — active, Lost / passed); kept per browser.
+  const hideable = columns.filter(([, s]) => s.hideable);
+  const hideableCount = opps.filter((o) => STAGES[o.stage]?.hideable).length;
+  const hideColumns = hideable.length > 0 && (await cookies()).get(HIDE_COLUMNS_COOKIE)?.value === "1";
 
   return (
     <PeopleOptions options={people.map((p) => ({ value: String(p.id), label: p.name, hint: p.company_name ?? undefined }))}>
     <CompanyOptions options={companies.map((c) => ({ value: String(c.id), label: c.name }))}>
-    <div className="space-y-6">
+    <PipelineColumns initialHidden={hideColumns} className="space-y-6">
       {sp.stale ? <StaleNotice href="/pipeline" /> : null}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -51,9 +58,14 @@ export default async function PipelinePage({
             {openCount} open {openCount === 1 ? "deal" : "deals"} · ★ = high priority · choosing a stage saves it
           </p>
         </div>
-        <a href="/pipeline?add=1#add" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700">
-          ＋ Add deal
-        </a>
+        <div className="flex flex-wrap items-center gap-3">
+          {hideable.length > 0 ? (
+            <ShowColumnsSwitch label={hideable.map(([, s]) => `${s.icon} ${s.label}`).join(" and ")} hiddenCount={hideableCount} />
+          ) : null}
+          <a href="/pipeline?add=1#add" className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700">
+            ＋ Add deal
+          </a>
+        </div>
       </header>
       <details id="add" className="rounded-xl border border-dashed border-stone-300 bg-white p-4" open={!opps.length || !!presetPerson || !!presetCompany || !!sp.add}>
         <summary className="cursor-pointer text-sm font-medium text-indigo-600 select-none">
@@ -117,7 +129,7 @@ export default async function PipelinePage({
           return (
             <div
               key={key}
-              className={`w-72 max-w-[85vw] shrink-0 snap-start rounded-xl border border-stone-200 border-t-4 md:w-auto md:min-w-60 md:max-w-none md:flex-1 ${s.open ? "bg-stone-100/60" : "bg-stone-50"} ${s.color}`}
+              className={`w-72 max-w-[85vw] shrink-0 snap-start rounded-xl border border-stone-200 border-t-4 md:w-auto md:min-w-60 md:max-w-none md:flex-1 ${s.open ? "bg-stone-100/60" : "bg-stone-50"} ${s.color} ${s.hideable ? "group-data-[hide-columns]/pipeline:hidden" : ""}`}
             >
               <header className="px-3 py-2.5">
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-600">
@@ -149,7 +161,7 @@ export default async function PipelinePage({
         </details>
       )}
 
-    </div>
+    </PipelineColumns>
     </CompanyOptions>
     </PeopleOptions>
   );
