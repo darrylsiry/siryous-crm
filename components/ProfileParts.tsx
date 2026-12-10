@@ -6,6 +6,9 @@ import { ActionRow } from "@/components/ActionList";
 import AddTodoButton from "@/components/AddTodoButton";
 import QuickLog from "@/components/QuickLog";
 import { profilePath } from "@/lib/slug";
+import DeleteRecord from "@/components/DeleteRecord";
+import { deleteSummary, keptLines, removedLines, type RecordKind } from "@/lib/deleteRecords";
+import { deleteCompany, deletePerson } from "@/lib/actions";
 
 const BTN =
   "inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:border-indigo-400 hover:text-indigo-700";
@@ -30,9 +33,12 @@ function mailHref(email: string): string | null {
 export function ProfileActions({
   person,
   company,
+  children,
 }: {
   person?: { id: number; slug: string; name: string; company_id: number | null; email: string | null; phone: string | null };
   company?: { id: number; slug: string; name: string; website: string | null };
+  /** Set apart at the end of the bar: the Delete button. */
+  children?: React.ReactNode;
 }) {
   const buckets = Object.entries(PICKABLE_BUCKETS).map(([key, b]) => ({ key, label: b.label, icon: b.icon }));
   const tel = person?.phone ? telHref(person.phone) : null;
@@ -69,6 +75,7 @@ export function ProfileActions({
       <Link href={`${person ? profilePath("people", person.slug) : profilePath("companies", company!.slug)}/edit`} className={BTN}>
         ✎ Edit
       </Link>
+      {children ? <div className="ml-auto">{children}</div> : null}
     </div>
   );
 }
@@ -90,29 +97,50 @@ export function OpenTodos({ name, items }: { name: string; items: ActionItemJoin
   );
 }
 
-/** The Danger zone's last line: where the backups really are, or that there are none. */
+/**
+ * The delete confirmation's last line, after "This can't be undone.": where
+ * the backups really are, or that there are none.
+ */
 export function RestoreNote() {
   const dir = backupDir(getDb());
   if (!dir) {
     return (
       <>
-        There is no undo, and <strong>backups are off</strong> (
+        And <strong>backups are off</strong> (
         <Link href="/settings#backups" className="font-medium text-indigo-700 hover:underline">
           Settings
         </Link>
-        ), so this can&apos;t be recovered.
+        ), so it can&apos;t be recovered.
       </>
     );
   }
   return (
     <>
-      There is no undo: restore from a backup in
-      <code className="mx-1 break-all rounded bg-stone-100 px-1 py-0.5 text-xs">{dir}</code>
-      if this was a mistake. Those backups also keep what you delete until they age out after 30 days (
+      The only way back is the daily backup in
+      <code className="mx-1 break-all rounded bg-white/70 px-1 py-0.5 text-xs">{dir}</code>
+      from before the delete. Backups are kept for 30 days (
       <Link href="/settings#backups" className="font-medium text-indigo-700 hover:underline">
         backup status
       </Link>
       ).
     </>
+  );
+}
+
+/** "🗑 Delete…" for a person or company, with its confirmation step counted from the database now. */
+export function DeleteButton({ kind, id, triggerClassName }: { kind: RecordKind; id: number; triggerClassName?: string }) {
+  const s = deleteSummary(getDb(), kind, id);
+  if (!s) return null;
+  return (
+    <DeleteRecord
+      action={(kind === "person" ? deletePerson : deleteCompany).bind(null, id)}
+      name={s.name}
+      kind={kind}
+      removed={removedLines(s)}
+      kept={keptLines(s)}
+      deals={s.kept.deals}
+      restore={<RestoreNote />}
+      triggerClassName={triggerClassName}
+    />
   );
 }

@@ -195,9 +195,12 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   is saved below the newer version, marked ⚠, for you to merge. A form that
   was changed elsewhere while you edited it (a profile's details, a deal, a
   status) keeps what you typed, says so, and **Save** again overwrites on
-  purpose. You can delete a person, company, log entry or to-do
-  from the profile page (permanent — the Danger zone says where your backups
-  are, or that they are off).
+  purpose. You can delete a log entry or to-do from the profile page, and a
+  person or company with **🗑 Delete…** on its profile or edit page. That
+  first lists what goes with it and what's kept: a person's interactions,
+  to-dos, briefs and connections go; a company's people stay, with no
+  company; deals are kept on the Pipeline, unlinked. It's permanent, and the
+  confirmation says where your backups are, or that they are off.
 - **Keep Warm** — every contact scored against how often you want to be in
   touch with them (by default: Active every 30 days, Exploring 45, New 21,
   Dormant 180 — adjustable per person; changing someone's status moves a

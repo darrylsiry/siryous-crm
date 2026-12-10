@@ -6,6 +6,8 @@ import { getDb, STATUS, STAGES, KINDS, BUCKETS, PICKABLE_BUCKETS, DEFAULT_CADENC
 import { isIsoDate, parseDueDate, shortDate, todayLocal } from "./dates.mjs";
 import { applyStatusCadence, bumpLastTouch, markActionDone, profilePath, slugFor } from "./rules.mjs";
 import { localPath } from "./params";
+import { deleteRecord, deletedMessage, recomputeLastTouch, type RecordKind } from "./deleteRecords";
+import { putFlash } from "./flash";
 
 /** Keep a form-supplied enum value only if it's one we know; else the fallback. */
 const oneOf = (value: FormDataEntryValue | null, allowed: Record<string, unknown>, fallback: string) => {
@@ -77,34 +79,6 @@ export async function deleteActionItem(id: number) {
   revalidatePath("/", "layout");
 }
 
-/**
- * After an interaction disappears, the contact's last_touch may point at a date
- * that no longer has an interaction behind it. Only recompute when the deleted
- * date could have been the one that set it (a last_touch newer than every
- * interaction was set by hand and is left alone). A person's imported
- * "connected on" date is a touch with no interaction behind it, so last_touch
- * never drops below it.
- */
-function recomputeLastTouch(table: "people" | "companies", fk: "person_id" | "company_id", id: number, deletedDate: string) {
-  const db = getDb();
-  const floorCol = table === "people" ? "connected_on" : "NULL";
-  const row = db.prepare(`SELECT last_touch, ${floorCol} AS floor FROM ${table} WHERE id=?`).get(id) as
-    | { last_touch: string | null; floor: string | null }
-    | undefined;
-  if (!row || !row.last_touch || deletedDate < row.last_touch) return;
-  const newest = (
-    db
-      .prepare(
-        `SELECT MAX(date) AS d FROM interactions WHERE ${fk} = ? AND date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`
-      )
-      .get(id) as { d: string | null } | undefined
-  )?.d;
-  const dates = [newest, row.floor].filter((d): d is string => isIsoDate(d)).sort();
-  const next = dates.at(-1) ?? null;
-  if (next === row.last_touch) return;
-  db.prepare(`UPDATE ${table} SET last_touch = ?, last_touch_note = NULL, updated_at = datetime('now') WHERE id = ?`).run(next, id);
-}
-
 export async function deleteInteraction(id: number) {
   if (!id) return;
   const db = getDb();
@@ -114,54 +88,31 @@ export async function deleteInteraction(id: number) {
   if (!row) return;
   db.transaction(() => {
     db.prepare(`DELETE FROM interactions WHERE id=?`).run(id);
-    if (row.person_id) recomputeLastTouch("people", "person_id", row.person_id, row.date);
-    if (row.company_id) recomputeLastTouch("companies", "company_id", row.company_id, row.date);
+    if (row.person_id) recomputeLastTouch(db, "people", "person_id", row.person_id, row.date);
+    if (row.company_id) recomputeLastTouch(db, "companies", "company_id", row.company_id, row.date);
   })();
   revalidatePath("/", "layout");
 }
 
 /**
- * Permanently remove a person. Foreign keys cascade their interactions and
- * connections and null them out of opportunities and outreach; their action
- * items and briefs would be orphaned nonsense without the person, so those go too.
+ * Permanently delete a person or company, with what goes with it (rules in
+ * lib/deleteRecords.ts), then land on the People or Companies list, whose
+ * toast says what was removed and kept. Asked for from the confirmation
+ * step (components/DeleteRecord.tsx), which lists all of that first.
  */
+async function deleteAndLand(kind: RecordKind, id: number, list: "/people" | "/companies") {
+  const summary = deleteRecord(getDb(), kind, Number(id));
+  const flash = putFlash(summary ? deletedMessage(summary) : `That ${kind} was already deleted.`);
+  revalidatePath("/", "layout");
+  redirect(`${list}?flash=${flash}`);
+}
+
 export async function deletePerson(id: number) {
-  if (!id) return;
-  const db = getDb();
-  if (!db.prepare(`SELECT 1 FROM people WHERE id=?`).get(id)) return;
-  db.transaction(() => {
-    // Their interactions go with them, so a company they were logged against may lose its last touch.
-    const companies = db
-      .prepare(`SELECT company_id, MAX(date) AS d FROM interactions WHERE person_id=? AND company_id IS NOT NULL GROUP BY company_id`)
-      .all(id) as { company_id: number; d: string }[];
-    db.prepare(`DELETE FROM action_items WHERE person_id=?`).run(id);
-    db.prepare(`DELETE FROM briefs WHERE person_id=?`).run(id);
-    // Earlier text of their sections that Claude Desktop replaced goes too (no foreign key to do it).
-    db.prepare(`DELETE FROM section_history WHERE entity='person' AND entity_id=?`).run(id);
-    db.prepare(`DELETE FROM people WHERE id=?`).run(id);
-    for (const c of companies) recomputeLastTouch("companies", "company_id", c.company_id, c.d);
-  })();
-  revalidatePath("/", "layout");
-  redirect("/people");
+  await deleteAndLand("person", id, "/people");
 }
 
-/**
- * Permanently remove a company. Its people stay (company_id nulled by the FK),
- * as do interactions logged on those people; interactions and action items
- * that were only ever attached to the company are deleted.
- */
 export async function deleteCompany(id: number) {
-  if (!id) return;
-  const db = getDb();
-  if (!db.prepare(`SELECT 1 FROM companies WHERE id=?`).get(id)) return;
-  db.transaction(() => {
-    db.prepare(`DELETE FROM interactions WHERE company_id=? AND person_id IS NULL`).run(id);
-    db.prepare(`DELETE FROM action_items WHERE company_id=? AND person_id IS NULL`).run(id);
-    db.prepare(`DELETE FROM section_history WHERE entity='company' AND entity_id=?`).run(id);
-    db.prepare(`DELETE FROM companies WHERE id=?`).run(id);
-  })();
-  revalidatePath("/", "layout");
-  redirect("/companies");
+  await deleteAndLand("company", id, "/companies");
 }
 
 /** The bucket whose items are meant to carry a date ("Dated — this week & upcoming"). */

@@ -9,6 +9,7 @@ import { first, localPath, type Param } from "@/lib/params";
 import { profilePath, slugParam } from "@/lib/slug";
 import type { Metadata } from "next";
 import KeepTypedForm from "@/components/KeepTypedForm";
+import { DeleteButton } from "@/components/ProfileParts";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +104,14 @@ export default async function EditCompanyPage({
           </Link>
         </div>
       </KeepTypedForm>
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-5">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-stone-800">Delete this company</h2>
+          <p className="mt-0.5 text-xs text-stone-500">Removes the company profile; its people and deals are kept, unlinked. You&apos;ll see exactly what goes before anything is deleted.</p>
+        </div>
+        <DeleteButton kind="company" id={c.id} />
+      </section>
     </div>
   );
 }

@@ -6,10 +6,8 @@ import StatusEditor from "@/components/StatusEditor";
 import EditableSection from "@/components/EditableSection";
 import AddInteraction from "@/components/AddInteraction";
 import InteractionLog from "@/components/InteractionLog";
-import ConfirmButton from "@/components/ConfirmButton";
 import { PeopleOptions } from "@/components/PeoplePicker";
-import { OpenTodos, ProfileActions, RestoreNote } from "@/components/ProfileParts";
-import { deletePerson } from "@/lib/actions";
+import { DeleteButton, OpenTodos, ProfileActions } from "@/components/ProfileParts";
 import StaleNotice from "@/components/StaleNotice";
 import { profilePath, slugParam } from "@/lib/slug";
 import { opportunityHref } from "@/lib/queries";
@@ -99,7 +97,9 @@ export default async function PersonPage({
             ) : null}
             {p.company_note ? <span className="text-stone-500"> · {p.company_note}</span> : null}
           </div>
-          <ProfileActions person={p} />
+          <ProfileActions person={p}>
+            <DeleteButton kind="person" id={p.id} />
+          </ProfileActions>
           {/* One place for the next step (and the status note with it): the box shows it, ✎ Change edits it. */}
           <div className={p.next_action ? "mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900" : "mt-3"}>
             {p.next_action ? (
@@ -274,28 +274,6 @@ export default async function PersonPage({
             )}
           </aside>
         </div>
-
-        <details className="rounded-xl border border-stone-200 bg-white px-5 py-3">
-          <summary className="cursor-pointer select-none text-xs font-medium text-stone-500 hover:text-red-600">Danger zone</summary>
-          <div className="mt-3 space-y-3 text-sm text-stone-600">
-            <p>
-              Deleting <strong className="text-stone-800">{p.name}</strong> permanently removes the profile,{" "}
-              {interactions.length === 1 ? "its 1 logged interaction" : `its ${interactions.length} logged interactions`}, all of this
-              person&apos;s to-dos (open and done), their meeting briefs, any connections to other people, and earlier versions of their profile text.
-              {opps.length
-                ? ` ${opps.length === 1 ? "The 1 deal" : `The ${opps.length} deals`} linked here will be kept but no longer linked to a person.`
-                : ""}{" "}
-              Outreach drafts are kept, unlinked. Kept as they are: emails in the Inbox, Log drafts, Coach conversations and news stories
-              that mention them. <RestoreNote />
-            </p>
-            <form action={deletePerson.bind(null, p.id)}>
-              <ConfirmButton
-                label={`Delete ${p.name}`}
-                confirm={`Permanently delete ${p.name} and their interactions, to-dos, briefs and connections? This can't be undone.`}
-              />
-            </form>
-          </div>
-        </details>
       </div>
     </PeopleOptions>
   );

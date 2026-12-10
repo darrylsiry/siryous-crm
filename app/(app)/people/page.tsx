@@ -9,6 +9,8 @@ import { first, type Param } from "@/lib/params";
 import { profilePath } from "@/lib/slug";
 import { shortDate, todayLocal } from "@/lib/dates.mjs";
 import FlashBanner from "@/components/FlashBanner";
+import FlashToast from "@/components/FlashToast";
+import { readFlash } from "@/lib/flash";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,7 @@ export const metadata = { title: "People" };
 export default async function PeoplePage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: Param; status?: Param; q?: Param; duplicate?: Param; sort?: Param; add?: Param }>;
+  searchParams: Promise<{ saved?: Param; status?: Param; q?: Param; duplicate?: Param; sort?: Param; add?: Param; flash?: Param }>;
 }) {
   const sp = await searchParams;
   const status = first(sp.status);
@@ -53,8 +55,11 @@ export default async function PeoplePage({
   // An edit opened from this list comes back to it, filters and all.
   const editHref = (slug: string) => `${profilePath("people", slug)}/edit?back=${encodeURIComponent(keep({}))}`;
 
+  const flash = readFlash(first(sp.flash));
+
   return (
     <div className="space-y-6">
+      {flash ? <FlashToast message={flash} cleanHref={keep({})} /> : null}
       {first(sp.saved) ? (
         <FlashBanner cleanHref={keep({})} className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-800">
           ✓ Saved.

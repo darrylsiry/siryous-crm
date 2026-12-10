@@ -68,7 +68,7 @@ function ToastItem({ toast, onClose }: { toast: Toast; onClose: () => void }) {
       onBlur={() => setHeld(false)}
       className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-2.5 text-sm text-white shadow-lg"
     >
-      <span className="min-w-0 truncate">{toast.message}</span>
+      <span className="line-clamp-3 min-w-0 break-words">{toast.message}</span>
       {toast.actions.map((a) => (
         <button
           key={a.label}

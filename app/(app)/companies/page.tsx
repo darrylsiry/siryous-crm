@@ -8,6 +8,8 @@ import { first, type Param } from "@/lib/params";
 import { profilePath } from "@/lib/slug";
 import { shortDate, todayLocal } from "@/lib/dates.mjs";
 import FlashBanner from "@/components/FlashBanner";
+import FlashToast from "@/components/FlashToast";
+import { readFlash } from "@/lib/flash";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ export const metadata = { title: "Companies" };
 export default async function CompaniesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: Param; status?: Param; duplicate?: Param; q?: Param; sort?: Param; add?: Param }>;
+  searchParams: Promise<{ saved?: Param; status?: Param; duplicate?: Param; q?: Param; sort?: Param; add?: Param; flash?: Param }>;
 }) {
   const sp = await searchParams;
   const status = first(sp.status);
@@ -48,8 +50,11 @@ export default async function CompaniesPage({
   const editHref = (slug: string) => `${profilePath("companies", slug)}/edit?back=${encodeURIComponent(keep({}))}`;
   const empty = status || q ? "No matches." : "No companies yet — add one above. Intake also creates a company when it extracts one from a profile.";
 
+  const flash = readFlash(first(sp.flash));
+
   return (
     <div className="space-y-6">
+      {flash ? <FlashToast message={flash} cleanHref={keep({})} /> : null}
       {first(sp.saved) ? (
         <FlashBanner cleanHref={keep({})} className="rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-800">
           ✓ Saved.
