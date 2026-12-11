@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getAiStatus } from "@/lib/aiStatus";
 import { getNewsSettings, newsCounts, newsEnabled, newsFeed, newsScanRunning, newsSubjects } from "@/lib/news";
 import { hostOf } from "@/lib/newsCore";
+import { NEWS_SOURCE } from "@/lib/newsSource";
 import { markNewsSeen } from "@/lib/navCounts";
 import { checkNewsNow, dismissNewsItem, restoreNewsItem, setNewsEnabled, stopNewsScan } from "@/lib/newsActions";
 import PendingButton from "@/components/PendingButton";
@@ -32,6 +33,9 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
   const counts = newsCounts();
   const subjects = newsSubjects();
   const checked = subjects.filter((x) => x.checkedAt).length;
+  // Headlines are screened before they are kept, by whichever AI Settings names.
+  const screener = ai.provider === "claude" ? "Claude" : "the AI on this Mac";
+  const canScreen = ai.aiUsable;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -40,19 +44,19 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
         <div>
           <h1 className="text-2xl font-bold tracking-tight">📰 News Feed</h1>
           <p className="mt-1 text-sm text-stone-600">
-            Web news about the {subjects.length} people and companies in your CRM,{" "}
-            {newsEnabled() ? "searched once a day" : <b className="font-medium text-amber-800">daily search is off (turn it on below)</b>}. Dismiss what
+            News about the {subjects.length} people and companies in your CRM,{" "}
+            {newsEnabled() ? "looked up once a day" : <b className="font-medium text-amber-800">daily search is off (turn it on below)</b>}. Dismiss what
             you&apos;ve seen; everything else stays here, newest first.
           </p>
         </div>
         <form action={checkNewsNow}>
           <PendingButton
-            label={running ? "Searching…" : "Check now"}
+            label={running ? "Looking…" : "Check now"}
             pendingLabel="Starting…"
             pendingNote=""
             className={smallBtn}
-            disabled={running || !ai.claude.ok}
-            disabledLabel={running ? "Searching…" : "Check now"}
+            disabled={running || !canScreen}
+            disabledLabel={running ? "Looking…" : "Check now"}
           />
         </form>
       </header>
@@ -63,10 +67,19 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
         </FlashBanner>
       ) : null}
 
-      {!ai.claude.ok ? (
+      {s.sourceChanged ? (
         <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Searching the web uses the Claude tool, which isn&apos;t installed on this Mac. See &ldquo;If you use
-          Claude&rdquo; in the README.
+          The News Feed now gets its headlines from {NEWS_SOURCE.name} instead of Claude&apos;s web search, so your
+          contacts&apos; names would go to {NEWS_SOURCE.owner} rather than to Anthropic. The daily search is paused
+          until you turn it on again below.
+        </p>
+      ) : null}
+
+      {!canScreen ? (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Headlines are screened by {screener} before they reach this feed, and it isn&apos;t available right now
+          {ai.provider === "claude" ? " (see “If you use Claude” in the README)" : " (open Ollama, or see Settings)"}.
+          Nothing is looked up until it is.
         </p>
       ) : null}
 
@@ -74,27 +87,28 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
         <span>
           {running ? (
             <span className="text-indigo-700">
-              <span className="animate-pulse">●</span> {s.progress ?? "Searching…"} — this page refreshes itself.
+              <span className="animate-pulse">●</span> {s.progress ?? "Looking…"} — this page refreshes itself.
             </span>
-          ) : !ai.claude.ok ? (
-            <>Daily search needs Claude (see above).</>
+          ) : !canScreen ? (
+            <>Daily search needs {screener} (see above).</>
           ) : s.enabled ? (
             <>
               Daily search is on
               {s.lastRunAt ? <> · last run {new Date(s.lastRunAt).toLocaleString()}</> : <> · first run starts within 15 minutes</>}
-              {checked < subjects.length ? <> · {subjects.length - checked} not searched yet</> : null}.
+              {checked < subjects.length ? <> · {subjects.length - checked} not looked up yet</> : null}.
             </>
           ) : (
             <>
-              Daily search is off. Turning it on sends your contacts&apos; names, roles and employers to Claude once a
-              day to look for news; &ldquo;Check now&rdquo; does it once.
+              Daily search is off. Turning it on sends each contact&apos;s name with their employer, and each
+              company&apos;s name with its industry, to {NEWS_SOURCE.name} ({NEWS_SOURCE.owner}) once a day as a news
+              search; &ldquo;Check now&rdquo; does it once.
             </>
           )}
           {s.lastError && !running ? <span className="block text-red-700">Last run had a problem: {s.lastError}</span> : null}
         </span>
         {running ? (
           <form action={stopNewsScan}>
-            <button className="underline decoration-dotted underline-offset-2 hover:text-indigo-700">Stop after this batch</button>
+            <button className="underline decoration-dotted underline-offset-2 hover:text-indigo-700">Stop</button>
           </form>
         ) : null}
         <form action={setNewsEnabled} className="flex items-center gap-2">
@@ -124,10 +138,10 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
         <p className="rounded-xl border border-stone-200 bg-white p-5 text-sm italic text-stone-500">
           {showDismissed
             ? "Nothing dismissed."
-            : !ai.claude.ok
-              ? "No news yet — searching the web needs Claude."
+            : !canScreen
+              ? `No news yet — the feed needs ${screener} to screen headlines.`
               : running
-                ? "No news yet — the first search is working through your contacts."
+                ? "No news yet — the first look-up is working through your contacts."
                 : !s.lastRunAt
                   ? "No news yet — turn on the daily search above, or click “Check now”."
               : "No news about your contacts right now."}
@@ -185,8 +199,10 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
       )}
 
       <p className="text-xs text-stone-500">
-        Found by Claude with web search only (no access to your mail or calendar). It skips anything it can&apos;t tie
-        to the right person or company, so a namesake should rarely slip through — dismiss it if one does.
+        Headlines come from {NEWS_SOURCE.name}, searched by name with the employer or industry and nothing else.{" "}
+        {screener === "Claude" ? "Claude" : "The AI on this Mac"} then drops namesakes, share-price pages and reviews, so
+        one should rarely slip through — dismiss it if it does. The lines under a headline are the publisher&apos;s
+        own opening words.
       </p>
     </div>
   );

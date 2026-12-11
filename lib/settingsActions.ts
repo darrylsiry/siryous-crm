@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSetting, setSetting, validateContextDir, validateOllamaUrl } from "./settings";
 import { isCoachTone } from "./coachTone";
+import { looksLikeCloudModel } from "./llm";
 import { ensureDailyBackup, validateBackupDir } from "./backup.mjs";
 import { getDb } from "./db";
 import type { FormResult } from "./actions";
@@ -50,7 +51,8 @@ export async function saveOwnerProfile(_prev: FormResult, formData: FormData): P
 /** "Use this model": switch to a model Ollama already has, from the AI notice. */
 export async function useModel(model: string) {
   const m = String(model ?? "").trim();
-  if (!m || m.length > 100) return;
+  // Never one of Ollama's cloud models: they run on its servers, not this Mac.
+  if (!m || m.length > 100 || looksLikeCloudModel(m)) return;
   setSetting("ai.model", m);
   revalidatePath("/", "layout");
 }
@@ -66,6 +68,16 @@ export async function saveAiSettings(_prev: FormResult, formData: FormData): Pro
   if (!ctx.ok) return { ok: false, message: `Coach notes folder: ${ctx.reason}` };
   const backup = validateBackupDir(str("backup_dir"));
   if (!backup.ok) return { ok: false, message: `Backup folder: ${backup.reason}` };
+  const cloudRefusal = (m: string, field: string) =>
+    `${field}: ${m} is one of Ollama's cloud models — it runs on Ollama's servers, not on this Mac, so this CRM doesn't use it. Choose a model downloaded to this Mac.`;
+  // Refused only when newly picked: one already chosen (it isn't run) shouldn't block saving the rest of the page.
+  const chosenModel = str("model_custom") || str("model");
+  if (chosenModel && chosenModel !== getSetting("ai.model") && looksLikeCloudModel(chosenModel))
+    return { ok: false, message: cloudRefusal(chosenModel, "AI model") };
+  const coachChoice = str("coach_ai");
+  const coachModel = coachChoice.startsWith("local:") ? coachChoice.slice(6) : "";
+  if (coachModel && coachModel !== getSetting("coach.model") && looksLikeCloudModel(coachModel))
+    return { ok: false, message: cloudRefusal(coachModel, "Which AI the coach uses") };
 
   const provider = str("provider") === "claude" ? "claude" : "local";
   setSetting("ai.provider", provider);

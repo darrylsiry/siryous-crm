@@ -33,9 +33,9 @@ Three things to know before you start:
 3. **The email, calendar and web features additionally need Claude** —
    Anthropic's Claude Code command-line tool (see "If you use Claude" below),
    signed in to a paid Claude subscription. That is what lets Prep read your calendar and Gmail, Log fetch a
-   Zoom transcript, Intake look someone up on the web, and the News Feed find
-   news about your contacts. Optional, and the only part that sends anything off
-   your computer.
+   Zoom transcript and Intake look someone up on the web. Optional. Apart from
+   it, only the News Feed sends anything off your computer, and only once you
+   turn it on: it asks a news index for headlines by name.
 
 ## Set up in 6 steps (Mac)
 
@@ -149,6 +149,16 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   - The line under the greeting counts what is there (this week, long
     overdue, with no date, due a touch, emails to review, deals needing
     attention); each count jumps to its place.
+  - **Ask** — a box under the greeting for any question, answered by the AI
+    on this Mac (never Claude). With **Use my CRM data** ticked it sees a list
+    of everyone in the CRM, your deals, to-dos late or due soon, who you're
+    waiting on, who's due a touch and the latest interactions, plus the
+    records of anyone your question names (long ones are shortened, so a
+    profile has the full history). Nothing is saved: the conversation lasts
+    until you close the tab or click **Clear**, and when you come back to the
+    Dashboard it is folded to one line, so **Your move** stays at the top. If
+    you chose Claude under **Where the AI runs**, the Ask bar stays off until
+    Ollama is set up.
   - **Your move** — to-dos that are late (up to two weeks) or due in the next
     seven days, each with the person, their company, the open deal it belongs
     to and when you last spoke. Tick one off right there (a note at the bottom
@@ -207,7 +217,9 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   default cadence to the new status's, and leaves one you set by hand).
   **Log touch** on each row records a call, email or meeting in a few seconds
   without leaving the page, and logging any interaction resets the clock.
-  People with no cadence are folded away below the list.
+  People with no cadence are folded away below the list; **＋ Keep warm**
+  beside a name starts tracking them at their status's usual pace (to change
+  the days, set a cadence with ✎ Edit on their profile).
 - **Pipeline** — a board of the work you are chasing (engagements,
   partnerships, referrals, ventures — and job opportunities) across the stages
   a consultant actually goes through: Identified → In conversation →
@@ -218,11 +230,19 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   you back to that profile. ★ marks the important ones. Job opportunities are listed after
   everything else in each column, on a tinted card, so a job search stays
   apart from business development at a glance. Deals you lost or passed on
-  have their own column at the end of the board; won and on-hold deals are
-  listed in a folded section below it. The **Show** switches above the board hide
+  have their own column at the end of the board, showing the five most
+  recently changed; older ones, and won and on-hold deals, are listed in a
+  folded section below it. When a deal moves somewhere out of sight (a hidden
+  column, or that folded list), a note says where it went, with **Show it**. The **Show** switches above the board hide
   the Engaged — active and Lost / passed columns, each on its own, to keep the
   board on deals still in pursuit; a switch that is off says how many deals it
   is hiding, and each browser remembers the choice.
+  **✉ Pipeline update** writes a short email on where things stand, for
+  someone outside your work: an opening paragraph from the AI, written for
+  the reader you describe, then what changed since the last one and the deals
+  in each stage, straight from the CRM. You read it first; **Save to Gmail
+  drafts** puts it in your Gmail as a draft, never sent. It can also save a
+  new one to your drafts every week.
 - **Actions** — everything you have promised or are waiting for, grouped by
   urgency (overdue, this week, awaiting the other party, high potential, keep
   warm, missing details). Items carry a real due date — the one **Due** box
@@ -294,20 +314,23 @@ the top and Settings at the bottom. In rough order of how often you'll use it:
   account; from your other addresses it is read as context. To set it
   up, open **Inbox**, enter the address under **Your CRM address**, tick
   **Check automatically** and click **Save** — nothing is checked until you do.
-- **📰 News Feed (AI, needs Claude)** — once a day, Claude searches the web
-  for news about every person and company in the CRM, about ten at a time,
-  and keeps only stories clearly about them (for a big organisation, only
+- **📰 News Feed (AI)** — once a day, the CRM asks Bing News for dated
+  headlines about every person and company in the CRM, one at a time, and the
+  AI on this Mac keeps only the ones clearly about them: no namesakes,
+  share-price pages or product reviews, and for a big organisation only
   stories that name one of your contacts there or touch the business you know
-  them for). Each item has the headline linked to the source (with the site's
-  name beside it), a short summary
+  them for. Each item has the headline linked to the source (with the site's
+  name beside it), the publisher's own opening words
   and the contacts it concerns; the feed stays in date order until you dismiss
   an item, and a dismissed story never comes back. It is **off until you turn
   it on** with **Turn daily search on** on the News Feed page, because each
-  daily run sends your contacts' names, roles and employers to Anthropic (see
-  "What leaves your computer"); with a large contact list it is also many
-  Claude runs a day. "Check now" searches everyone once without turning on
-  the daily run; "Pause daily search" turns it off again, and **Stop after
-  this batch** ends a search that is running.
+  daily look-up sends your contacts' names and employers to Microsoft's Bing
+  as news searches (see "What leaves your computer"). "Check now" looks
+  everyone up once without turning on the daily search; "Pause daily search"
+  turns it off again, and **Stop** ends a look-up that is running. It needs
+  no Claude subscription. If you had it on when it still used Claude's web
+  search, it waits for you to turn it on again, since the names now go
+  somewhere else.
 - **🗓 Prep (AI)** — a three-minute briefing before you meet someone: where
   things stand, what has changed since you last spoke (with Claude: checked
   against your calendar, your email and the web, with sources), what you want
@@ -378,8 +401,7 @@ tags, notes and a few other columns are recognised automatically.
 Claude is Anthropic's AI assistant. If you have a paid Claude subscription
 (any paid plan), the CRM can use it for the parts a local model can't do: read
 your Google Calendar and Gmail to prepare a briefing, fetch a Zoom or Google
-Meet transcript to log a meeting, look people up on the web during Intake, and
-search the web for news about your contacts.
+Meet transcript to log a meeting, and look people up on the web during Intake.
 It also serves as a stand-in when Ollama isn't running. No API key or separate
 billing — it uses the same subscription as the Claude app. The CRM talks to the
 **Claude Code command-line tool** below; having only the Claude app installed
@@ -409,7 +431,7 @@ isn't enough.
 Once Claude is installed, Intake's **Look them up on the web first** box is
 ticked by default. It sends only the person's name, role, employer and
 location (read on this Mac first), never what you pasted (see below).
-The News Feed stays off until you turn it on. The **Intake** page tells you if
+The **Intake** page tells you if
 the Claude tool can't be found. If a Claude
 step fails mid-run, the CRM carries on with what it has locally and says so in
 the result.
@@ -419,7 +441,8 @@ the result.
 This matters, so here it is plainly:
 
 - **Nothing**, for anything that runs on the local model — Intake from pasted
-  text, Log from pasted notes, Prep from your own records, Coach. Your
+  text, Log from pasted notes, Prep from your own records, Coach, the
+  Dashboard's Ask bar. Your
   database, the prompts and the results never leave the Mac.
 - **To Anthropic (through your own Claude login), only when you use a Claude
   step:**
@@ -437,12 +460,6 @@ This matters, so here it is plainly:
     never a subject or any text. The second reads only the messages Gmail
     filed as sent from your account. **Read this email** is one more run, for
     that message alone. The routing and the drafting then happen on this Mac.
-  - News Feed (only once you turn it on, then daily, or when you click "Check
-    now"): for each person, their name, role, employer and location;
-    for each company, its name, industry, headquarters, website and the names
-    of up to three of your contacts there, plus your first name. Never your
-    notes, interaction log or deals. This run can only search the web: it
-    can't open pages, so nothing it reads can make it send that list anywhere.
   - Prep's calendar/email check: the other person's name, company, role, the
     date you last spoke, your noted next step and any focus you typed — never
     your profile notes or interaction log. If you let Prep pick the meeting
@@ -455,22 +472,45 @@ This matters, so here it is plainly:
     available, use Claude instead" in Settings (it is off unless you turn it
     on): the whole request for that step — your contact list, and for Prep the
     person's notes and interaction log. The AI pages warn you before you start.
-    It never applies to the Coach or to drafts made from Inbox emails, which
-    wait for Ollama instead.
+    It never applies to the Coach, to drafts made from Inbox emails or to the
+    News Feed's daily look-up, which wait for Ollama instead. (A News Feed
+    "Check now" that you click yourself does follow it, for the screening
+    step below.)
   - **If you choose Claude** under Settings → **Where the AI runs**, or as the
     AI the Coach uses: the whole request for every such step — including your
     contacts' notes and, for the Coach, the files in your notes folder.
+  - **Pipeline update**, when it is saved to Gmail (by you, or every week if
+    you turned that on): the email's text — deal names and who they're with,
+    and with "include its value and next step" ticked, those too — goes to
+    Anthropic so Claude can create the Gmail draft, and to Gmail as the
+    draft. The opening paragraph is written on this Mac unless you chose
+    Claude (the weekly one never switches to Claude by itself).
   - Requests that describe you (Intake, Inbox, Prep, Coach) also include the
     name and practice description from `config/owner.json`.
+- **To Microsoft's Bing News, only if you turn the News Feed on** (then
+  daily, or when you click "Check now"): one news search for each person,
+  made of their name and their employer's name, and one for each company, made
+  of its name and the first few words of its industry. Nothing else: no role,
+  location, notes, interaction log or deals, and not your own name. The
+  request comes from your Mac, so Bing sees your internet address, as any
+  website you visit does. The headlines that come back are screened by the AI
+  on this Mac; that step sees the person's or company's details (role,
+  employer, location; industry, headquarters, website and up to three of your
+  contacts there) and goes to Anthropic only in the two Claude cases above.
 - **To wherever you point backups:** a daily copy of the whole database goes
   into the backup folder (see below). That is only a cloud folder if you chose
   one, and the copies are not encrypted.
 - **To another computer, if you point Settings → Ollama URL at one:** every
   request the local model would get, over your network, unencrypted.
+- **Never to Ollama's cloud models.** Ollama can also list models that run on
+  its own servers (their names end in "cloud", such as `glm-5.2:cloud`). The
+  CRM doesn't list them as choices, won't save one in Settings, and refuses
+  to run one if it was chosen some other way, so "the AI on this Mac" always
+  means this Mac.
 
-Claude runs with a fixed, read-only set of tools: it can search and read, and
-it cannot send email, change your calendar, run anything on your Mac, or read
-your files. The CRM enforces this itself on every run, whatever you may have
+Claude runs with a fixed set of tools that search and read, except that the
+Pipeline update can save a draft you asked for to Gmail. It cannot send email,
+change your calendar, run anything on your Mac, or read your files. The CRM enforces this itself on every run, whatever you may have
 allowed Claude Code to do in your own settings. Nothing the CRM's own AI
 features produce is saved until you have reviewed it. The exception is the
 Claude Desktop connection (MCP, see "For developers"): what you ask Claude
@@ -487,8 +527,8 @@ in a link's address. Saved text can't be told apart from what an AI wrote, so
 links you typed yourself stop at that page too. A Word export prints a link's
 address as plain text, without anything after a `?`. Two kinds of link still go
 straight there: a news headline, which needs its full path to reach the article
-and loses only what's after a `?` (the AI writing it never sees your notes or
-deals), and a contact's LinkedIn or a company's website, which show the
+and loses only what's after a `?` (its address comes from the news index, not
+from an AI), and a contact's LinkedIn or a company's website, which show the
 address in full.
 
 ## Where your data lives, and backups
@@ -578,6 +618,9 @@ Look for the message you are seeing:
   is running but the model chosen in Settings hasn't been downloaded. The
   notice shows the command to copy for the model that suits your Mac; run it,
   press **Check again**, and choose the model if it offers **Use …**.
+- **"… runs on Ollama's servers, not on this Mac"** — the model chosen in
+  Settings is one of Ollama's cloud models, which the CRM never uses. Choose
+  a model downloaded to this Mac with **Use …** or in Settings.
 - **"That's too much text for the AI to read at once"** — you gave the AI
   more text than the model can hold at once (a long transcript, or a very busy
   Coach week). Either paste less, or open Settings and raise **How much text

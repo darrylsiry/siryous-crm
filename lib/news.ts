@@ -1,43 +1,59 @@
 import type Database from "better-sqlite3";
 import { getDb } from "./db";
-import { claudeBin, extractJsonWithRepair, runClaudeStream, TOOLS } from "./ai";
-import { loadOwner } from "./owner.mjs";
+import { extractJson, fenced, runModel } from "./ai";
+import { getAiStatus } from "./aiStatus";
 import { getSetting, setSetting } from "./settings";
 import { shared } from "./serverState";
 import {
-  buildNewsPrompt,
-  chunk,
-  cleanItems,
+  buildScreenPrompt,
   headlineKey,
-  NEWS_BATCH_SIZE,
-  sinceFor,
+  inWindow,
+  localDay,
+  lookbackDays,
+  MAX_CANDIDATES,
+  MAX_NEW_PER_SUBJECT,
+  mentionsSubject,
+  newsQuery,
+  notNews,
+  parseKeep,
+  sinceDay,
+  toNewsItem,
   urlKey,
+  type Headline,
   type NewsItemIn,
   type NewsSubject,
 } from "./newsCore";
+import { feedIsStub, fetchHeadlines, NEWS_SOURCE, NewsSourceRefused } from "./newsSource";
 
 /**
- * News Feed: once a day, Claude (web search only — no connectors, so a web
- * page can't steer it into anyone's mail or calendar) looks for news about
- * every person and company in the roster, a batch at a time. Items are kept
- * until dismissed; a dismissed URL is remembered so it never comes back.
+ * News Feed: once a day the CRM asks a news index (lib/newsSource.ts) for
+ * dated headlines about every person and company in the roster, one at a
+ * time, and the AI on this Mac screens what comes back (namesakes, share-price
+ * pages, reviews). No model searches the web and none sees the index's
+ * answer with a tool in hand. Items are kept until dismissed; a dismissed
+ * story is remembered so it never comes back.
  *
  * Settings: news.enabled ("on" / "off"; off until the owner turns it on),
- * news.last_run_at, news.last_error, news.progress (while a scan runs) and
- * news.stop (set to end a running scan before its next batch).
+ * news.source (the index that choice was made for), news.last_run_at,
+ * news.last_error, news.progress (while a scan runs) and news.stop (set to end
+ * a running scan before its next look-up).
  */
 
 /** A subject is due once its last check is this old (a little under a day, so the daily run doesn't drift later). */
 const DUE_AFTER_MS = 22 * 3_600_000;
-/** Stop a scan after this many failed batches in a row (expired login, no network…). */
-const MAX_FAILS_IN_A_ROW = 2;
+/** Stop a scan after this many failed look-ups in a row (no network, an index that has changed…). */
+const MAX_FAILS_IN_A_ROW = 3;
 /** After a scheduled scan that checked nobody, wait this long before the next, doubling each time up to a day. */
 const FIRST_BACKOFF_MS = 3_600_000;
+/** Between look-ups, so a few hundred contacts are a trickle of requests to the index, not a burst. */
+const PAUSE_MS = 1500;
+/** A headline the screening step turned down is remembered this long, so it isn't screened again every day. */
+const SKIPPED_KEPT_DAYS = 60;
 
 /**
  * When the background loop may scan again after `failures` scans in a row
- * that checked nobody (each try can be two full Claude web-search runs, so a
- * cause that persists mustn't be retried every 15 minutes). Pure.
+ * that checked nobody (a cause that persists, such as an index turning
+ * requests away, mustn't be retried every 15 minutes). Pure.
  */
 export function newsRetryAt(failures: number, lastFailedAt: number): number {
   if (failures <= 0) return 0;
@@ -53,23 +69,36 @@ export function newsBackingOff(now = Date.now()): boolean {
 
 export interface NewsSettings {
   enabled: boolean;
+  /**
+   * The daily check was turned on when the feed worked another way (Claude's
+   * web search), so it is waiting for the owner to turn it on again.
+   */
+  sourceChanged: boolean;
   lastRunAt: string | null;
   lastError: string | null;
   progress: string | null;
 }
 
 /**
- * The daily run sends every contact's name, role and employer to Claude, so it
- * is opt-in: only an explicit "on" counts. (Installs that ran it while it was
- * on by default were switched on once by the schema migration.)
+ * The daily check sends every contact's name and employer to the news index,
+ * so it is opt-in, and the choice is tied to that index: only an explicit "on"
+ * made for the index in use counts. An "on" from when Claude searched the web
+ * (or for any other index) is not consent to this one.
  */
 export function newsEnabled(): boolean {
-  return getSetting("news.enabled") === "on";
+  return getSetting("news.enabled") === "on" && getSetting("news.source") === NEWS_SOURCE.id;
+}
+
+/** The owner's choice, recorded with the index it was made for. */
+export function setNewsEnabledSetting(on: boolean): void {
+  setSetting("news.enabled", on ? "on" : "off");
+  if (on) setSetting("news.source", NEWS_SOURCE.id);
 }
 
 export function getNewsSettings(): NewsSettings {
   return {
     enabled: newsEnabled(),
+    sourceChanged: getSetting("news.enabled") === "on" && getSetting("news.source") !== NEWS_SOURCE.id,
     lastRunAt: getSetting("news.last_run_at"),
     lastError: getSetting("news.last_error"),
     progress: getSetting("news.progress"),
@@ -84,7 +113,7 @@ function joinContext(parts: (string | null | undefined)[]): string {
     .slice(0, 260);
 }
 
-/** Every roster person and company, with when each was last searched. */
+/** Every roster person and company, with when each was last looked up. */
 export function newsSubjects(db: Database.Database = getDb()): NewsSubject[] {
   const checks = new Map(
     (db.prepare(`SELECT kind, subject_id, checked_at FROM news_checks`).all() as { kind: string; subject_id: number; checked_at: string }[]).map(
@@ -124,6 +153,7 @@ export function newsSubjects(db: Database.Database = getDb()): NewsSubject[] {
         contactsAt.has(c.id) ? `contacts: ${contactsAt.get(c.id)!.join(" / ")}` : null,
       ]),
       checkedAt: checks.get(`c:${c.id}`) ?? null,
+      industry: c.industry,
     })),
     ...people.map((p) => ({
       ref: `p:${p.slug}`,
@@ -132,6 +162,7 @@ export function newsSubjects(db: Database.Database = getDb()): NewsSubject[] {
       name: p.name,
       context: joinContext([p.role_title && p.company ? `${p.role_title} at ${p.company}` : (p.role_title ?? p.company), p.location]),
       checkedAt: checks.get(`p:${p.id}`) ?? null,
+      employer: p.company,
     })),
   ];
 }
@@ -178,13 +209,47 @@ export function parseRefs(json: string | null): string[] {
   }
 }
 
-function markChecked(db: Database.Database, batch: NewsSubject[], at: string): void {
-  const up = db.prepare(
+function markChecked(db: Database.Database, s: NewsSubject, at: string): void {
+  db.prepare(
     `INSERT INTO news_checks (kind, subject_id, checked_at) VALUES (?,?,?)
      ON CONFLICT(kind, subject_id) DO UPDATE SET checked_at=excluded.checked_at`
-  );
+  ).run(kindKey(s), s.id, at);
+}
+
+const kindKey = (s: NewsSubject) => (s.kind === "person" ? "p" : "c");
+
+/**
+ * The headlines worth putting to the screening step for one subject: dated
+ * inside the window, naming the subject, not plainly something other than
+ * news, and neither already in the feed for this subject (dismissed counts)
+ * nor turned down for it before.
+ */
+export function newsCandidates(db: Database.Database, s: NewsSubject, listed: Headline[], since: string, today: string): Headline[] {
+  const byUrl = db.prepare(`SELECT about FROM news_items WHERE url_key=?`);
+  const byHeadline = db.prepare(`SELECT about FROM news_items WHERE headline_key=? ORDER BY id DESC LIMIT 1`);
+  const skipped = db.prepare(`SELECT 1 FROM news_skipped WHERE url_key=? AND kind=? AND subject_id=?`);
+  const seen = new Set<string>();
+  const out: Headline[] = [];
+  for (const h of listed) {
+    if (!inWindow(h, since, today) || notNews(s, h) || !mentionsSubject(s, h)) continue;
+    const uk = urlKey(h.url);
+    const hk = headlineKey(h.title);
+    if (seen.has(uk) || seen.has(`h:${hk}`)) continue;
+    seen.add(uk);
+    seen.add(`h:${hk}`);
+    const stored = (byUrl.get(uk) ?? (hk.length >= 20 ? byHeadline.get(hk) : undefined)) as { about: string } | undefined;
+    if (stored && parseRefs(stored.about).includes(s.ref)) continue;
+    if (skipped.get(uk, kindKey(s), s.id)) continue;
+    out.push(h);
+    if (out.length >= MAX_CANDIDATES) break;
+  }
+  return out;
+}
+
+function markSkipped(db: Database.Database, s: NewsSubject, turnedDown: Headline[]): void {
+  const add = db.prepare(`INSERT OR IGNORE INTO news_skipped (url_key, kind, subject_id) VALUES (?,?,?)`);
   db.transaction(() => {
-    for (const s of batch) up.run(s.kind === "person" ? "p" : "c", s.id, at);
+    for (const h of turnedDown) add.run(urlKey(h.url), kindKey(s), s.id);
   })();
 }
 
@@ -193,14 +258,15 @@ function markChecked(db: Database.Database, batch: NewsSubject[], at: string): v
 // ---------------------------------------------------------------------------
 
 export interface ScanResult {
+  /** People and companies looked up. */
   searched: number;
   added: number;
   error: string | null;
-  /** The owner paused or stopped it before every batch had run. */
+  /** The owner paused or stopped it before everyone had been looked up. */
   stopped: boolean;
 }
 
-/** Ask a running scan to stop before its next batch. Cleared when the next scan starts. */
+/** Ask a running scan to stop before its next look-up. Cleared when the next scan starts. */
 export function requestNewsStop(): void {
   setSetting("news.stop", "1");
 }
@@ -212,7 +278,7 @@ export function newsScanRunning(): boolean {
 }
 
 /**
- * Search for news about the subjects that are due (all of them when `force`).
+ * Look for news about the subjects that are due (all of them when `force`).
  * Concurrent callers share the running scan.
  */
 export function runNewsScan(force = false): Promise<ScanResult> {
@@ -225,55 +291,79 @@ export function runNewsScan(force = false): Promise<ScanResult> {
   return state.scanning;
 }
 
+/** The screening step can't run at all, so the scan ends at once rather than failing one subject at a time. */
+class ScreeningDown extends Error {}
+
+/**
+ * Why the screening step can't run right now, or null when it can. Asked
+ * before anything is looked up: without it nothing could be kept, and every
+ * look-up would send a contact's name to the index for nothing. A scan nobody
+ * started by hand never switches to Claude (runModel's `fallback`), so for
+ * that one only the configured AI counts.
+ */
+async function screeningUnavailable(force: boolean): Promise<string | null> {
+  const ai = await getAiStatus();
+  const localOk = ai.ollama.ok && ai.model.ok;
+  const usable = ai.provider === "claude" ? ai.claude.ok : localOk || (force && ai.fallbackToClaude && ai.claude.ok);
+  if (usable) return null;
+  return ai.provider === "claude"
+    ? "Headlines are screened by Claude (your choice in Settings), and the Claude tool isn't installed, so nothing was looked up."
+    : "Headlines are screened by the AI on this Mac, which isn't available (open Ollama, or see Settings), so nothing was looked up and no names were sent.";
+}
+
+/** Which of these headlines are news about this subject (positions in `candidates`). */
+async function screen(s: NewsSubject, candidates: Headline[], force: boolean): Promise<number[]> {
+  let text: string;
+  try {
+    text = await runModel(buildScreenPrompt(s, candidates, fenced), { json: true, timeoutMs: 180_000, fallback: force });
+  } catch (err) {
+    throw new ScreeningDown(err instanceof Error ? err.message : String(err));
+  }
+  return parseKeep(extractJson(text), candidates.length);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 async function scanInner(force: boolean): Promise<ScanResult> {
   const db = getDb();
   const result: ScanResult = { searched: 0, added: 0, error: null, stopped: false };
   setSetting("news.stop", null);
-  if (!claudeBin()) {
-    result.error = "The Claude tool isn't installed, so the web can't be searched (see “If you use Claude” in the README).";
-    setSetting("news.last_error", result.error);
-    return result;
-  }
   const all = newsSubjects(db);
   const due = force ? all : dueSubjects(all);
   if (!due.length) return result;
-  const batches = chunk(due, NEWS_BATCH_SIZE);
-  const owner = loadOwner();
-  let failsInARow = 0;
-  let lastError: string | null = null;
-  for (let i = 0; i < batches.length; i++) {
-    // Each batch sends more contacts to Claude, so a pause or stop takes effect before the next one.
-    if (getSetting("news.stop") || (!force && !newsEnabled())) {
-      result.stopped = true;
-      break;
-    }
-    const batch = batches[i];
-    setSetting("news.progress", `Searching batch ${i + 1} of ${batches.length} (${due.length} people and companies)`);
-    const now = new Date();
-    const today = now.toLocaleDateString("sv-SE");
-    const since = sinceFor(batch, now);
-    try {
-      let searched = false;
-      // Search only: this prompt holds a batch of contacts, so the run must not
-      // be able to open (and so send data to) an address a page suggests.
-      const text = await runClaudeStream(buildNewsPrompt(batch, since, today, owner.possessive), {
-        allowedTools: TOOLS.webSearch,
-        timeoutMs: 600_000,
-        onEvent: (e) => {
-          if (e.t === "search") searched = true;
-        },
-      });
-      // A run that never searched found nothing because it looked nowhere: don't mark the batch checked.
-      if (!searched) throw new Error("The batch never searched the web, so nothing was checked.");
-      const items = cleanItems(await extractJsonWithRepair(text), batch, since, today);
-      result.added += storeNewsItems(db, items);
-      markChecked(db, batch, now.toISOString());
-      result.searched += batch.length;
-      failsInARow = 0;
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-      console.error(`[news] batch ${i + 1}/${batches.length} failed: ${lastError}`);
-      if (++failsInARow >= MAX_FAILS_IN_A_ROW) break;
+  let lastError = await screeningUnavailable(force);
+  if (!lastError) {
+    db.prepare(`DELETE FROM news_skipped WHERE skipped_at < datetime('now', ?)`).run(`-${SKIPPED_KEPT_DAYS} days`);
+    let failsInARow = 0;
+    for (let i = 0; i < due.length; i++) {
+      // Each look-up sends another contact's name to the index, so a pause or stop takes effect before the next one.
+      if (getSetting("news.stop") || (!force && !newsEnabled())) {
+        result.stopped = true;
+        break;
+      }
+      const s = due[i];
+      setSetting("news.progress", `Looking up ${i + 1} of ${due.length} people and companies`);
+      const now = new Date();
+      try {
+        const days = lookbackDays(s.checkedAt, now);
+        const listed = await fetchHeadlines(newsQuery(s), days);
+        const candidates = newsCandidates(db, s, listed, sinceDay(days, now), localDay(now));
+        if (candidates.length) {
+          const keep = new Set(await screen(s, candidates, force));
+          const kept = candidates.filter((_, n) => keep.has(n)).slice(0, MAX_NEW_PER_SUBJECT);
+          result.added += storeNewsItems(db, kept.map((h) => toNewsItem(s.ref, h)));
+          markSkipped(db, s, candidates.filter((_, n) => !keep.has(n)));
+        }
+        markChecked(db, s, now.toISOString());
+        result.searched++;
+        failsInARow = 0;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        // By position, never by name: this goes to the server log.
+        console.error(`[news] look-up ${i + 1}/${due.length} failed: ${lastError}`);
+        if (err instanceof NewsSourceRefused || err instanceof ScreeningDown || ++failsInARow >= MAX_FAILS_IN_A_ROW) break;
+      }
+      if (!feedIsStub() && i < due.length - 1) await sleep(PAUSE_MS);
     }
   }
   result.error = lastError;
@@ -300,11 +390,11 @@ export function startNewsLoop(): void {
   setSetting("news.progress", null); // a scan cut off by a restart
   const tick = async () => {
     try {
-      if (!getNewsSettings().enabled || !claudeBin() || state.scanning) return;
+      if (!getNewsSettings().enabled || state.scanning) return;
       if (newsBackingOff()) return;
       if (!dueSubjects(newsSubjects()).length) return;
       const r = await runNewsScan();
-      console.log(`[news] searched ${r.searched}, ${r.added} new item(s)${r.error ? ` — ${r.error}` : ""}`);
+      console.log(`[news] looked up ${r.searched}, ${r.added} new item(s)${r.error ? ` — ${r.error}` : ""}`);
     } catch (err) {
       console.error("[news] scan failed:", err);
     }

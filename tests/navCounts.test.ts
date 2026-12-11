@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import "./helpers/tempdb";
 import { getDb } from "../lib/db";
 import { navCounts, markNewsSeen } from "../lib/navCounts";
+import { setNewsEnabledSetting } from "../lib/news";
 import { markInboxRead } from "../lib/inbox";
 import { setSetting } from "../lib/settings";
 
@@ -74,7 +75,7 @@ describe("navCounts", () => {
 
   test("news counts only items found since the feed was last opened", () => {
     const db = getDb();
-    setSetting("news.enabled", "on");
+    setNewsEnabledSetting(true);
     db.prepare(`INSERT INTO news_items (url, url_key, headline, headline_key, found_at) VALUES ('u1','u1','h1','h1','2000-01-01 00:00:00')`).run();
     assert.equal(navCounts()["/news"], undefined); // first look starts the clock
     db.prepare(`INSERT INTO news_items (url, url_key, headline, headline_key, found_at) VALUES ('u2','u2','h2','h2', datetime('now','+1 minute'))`).run();

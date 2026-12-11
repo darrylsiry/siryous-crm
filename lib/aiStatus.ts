@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { claudeAvailable } from "./ai";
-import { describeFetchError, fetchErrorCode, listLocalModels, modelListed, type OllamaModel } from "./llm";
+import { describeFetchError, fetchErrorCode, listOllamaModels, looksLikeCloudModel, modelListed, type OllamaModel } from "./llm";
 import { getAiSettings, type Provider } from "./settings";
 
 /**
@@ -23,8 +23,12 @@ export interface AiStatus {
     ok: boolean;
     /** The configured model tag. */
     name: string;
-    /** What Ollama has downloaded (empty when Ollama is unreachable). */
+    /** What Ollama has downloaded to this Mac (empty when Ollama is unreachable). Never its cloud models. */
     available: OllamaModel[];
+    /** Models Ollama lists that run on its own servers: never offered or used. */
+    cloud: string[];
+    /** The configured model is one of those, so the AI on this Mac won't run it. */
+    isCloud: boolean;
   };
   claude: { ok: boolean };
   provider: Provider;
@@ -87,7 +91,7 @@ function ollamaInstalled(): boolean {
   });
 }
 
-type Probe = { ok: true; models: OllamaModel[] } | { ok: false; reason: string; code: string | null };
+type Probe = { ok: true; models: OllamaModel[]; cloud: string[] } | { ok: false; reason: string; code: string | null };
 
 // The model list is the only network call; remember it for a few seconds so
 // a page that renders the banner and the Settings box doesn't ask Ollama twice
@@ -98,8 +102,8 @@ let cached: { url: string; at: number; probe: Promise<Probe> } | null = null;
 function probeOllama(url: string): Promise<Probe> {
   const now = Date.now();
   if (cached && cached.url === url && now - cached.at < CACHE_MS) return cached.probe;
-  const probe: Promise<Probe> = listLocalModels(url)
-    .then((models): Probe => ({ ok: true, models }))
+  const probe: Promise<Probe> = listOllamaModels(url)
+    .then(({ local, cloud }): Probe => ({ ok: true, models: local, cloud }))
     .catch((err): Probe => ({ ok: false, reason: describeFetchError(err, url), code: fetchErrorCode(err) }));
   cached = { url, at: now, probe };
   return probe;
@@ -113,6 +117,11 @@ function probeOllama(url: string): Promise<Probe> {
 export function routeUsable(status: AiStatus, route: { provider: Provider; model: string }): boolean {
   if (route.provider === "claude") return status.claude.ok;
   return status.ollama.ok && modelListed(status.model.available.map((m) => m.name), route.model);
+}
+
+/** Is this model tag one of Ollama's cloud models (by its name, or because Ollama lists it as one)? */
+export function isCloudChoice(model: string, cloud: string[]): boolean {
+  return looksLikeCloudModel(model) || modelListed(cloud, model);
 }
 
 export async function getAiStatus(): Promise<AiStatus> {
@@ -131,10 +140,13 @@ export async function getAiStatus(): Promise<AiStatus> {
         url: s.ollamaUrl,
       };
   const available = probe.ok ? probe.models : [];
+  const cloud = probe.ok ? probe.cloud : [];
   const model: AiStatus["model"] = {
     ok: probe.ok && modelListed(available.map((m) => m.name), s.model),
     name: s.model,
     available,
+    cloud,
+    isCloud: isCloudChoice(s.model, cloud),
   };
   const localOk = ollama.ok && model.ok;
   const aiUsable = s.provider === "claude" ? claudeOk : localOk || (s.fallbackToClaude && claudeOk);

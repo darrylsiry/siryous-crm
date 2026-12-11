@@ -202,9 +202,35 @@ export function dealQuietLabel(days: number | null): { text: string; tone: strin
   return { text, tone: days > DEAL_COLD_DAYS ? "text-red-700" : days > DEAL_QUIET_DAYS ? "text-amber-700" : "text-stone-500" };
 }
 
-/** Deep link to an opportunity's card on the pipeline board (stages without a column, such as won and on hold, live in a collapsed section). */
+/**
+ * How many deals a closed stage's column (built-in: Lost / passed) shows on the board, most recently
+ * changed first; its older deals are listed in the folded closed list below the board.
+ */
+export const CLOSED_COLUMN_SHOWN = 5;
+
+/** Most recently changed first (ties: newest deal first). */
+export function recentFirst(a: { id: number; updated_at: string | null }, b: { id: number; updated_at: string | null }): number {
+  return (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || b.id - a.id;
+}
+
+/**
+ * Deep link to an opportunity's card on the pipeline board. Stages without a column (won, on hold)
+ * and a closed column's older deals live in the collapsed closed list, which `?show=closed` opens.
+ */
 export function opportunityHref(o: { id: number; stage: string }): string {
-  const onBoard = STAGES[o.stage]?.column ?? false;
+  const stage = STAGES[o.stage];
+  let onBoard = stage?.column ?? false;
+  if (onBoard && !stage.open) {
+    const db = getDb();
+    const row = db.prepare(`SELECT updated_at FROM opportunities WHERE id=?`).get(o.id) as { updated_at: string | null } | undefined;
+    const newer = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM opportunities
+         WHERE stage=? AND id<>? AND (COALESCE(updated_at,'') > ? OR (COALESCE(updated_at,'') = ? AND id > ?))`
+      )
+      .get(o.stage, o.id, row?.updated_at ?? "", row?.updated_at ?? "", o.id) as { n: number };
+    onBoard = newer.n < CLOSED_COLUMN_SHOWN;
+  }
   return `/pipeline${onBoard ? "" : "?show=closed"}#opp-${o.id}`;
 }
 

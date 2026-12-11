@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef } from "react";
 import type { FormResult } from "@/lib/actions";
 import { useToast } from "@/components/Toaster";
@@ -69,6 +70,14 @@ export default function KeepTypedForm({
       {state && !state.ok ? (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
           <b>Nothing was saved yet.</b> {state.message} Your changes are still in the form below.
+          {state.link ? (
+            <>
+              {" "}
+              <Link href={state.link.href} className="font-semibold underline">
+                {state.link.label}
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
       {pending ? (

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { OpportunityJoined } from "@/lib/types";
 import { KINDS, STAGES } from "@/lib/db";
-import { deleteOpportunity, setOpportunityStage, updateOpportunity } from "@/lib/actions";
+import { deleteOpportunity, updateOpportunity } from "@/lib/actions";
 import { dealQuietLabel } from "@/lib/queries";
 import ClosingDetails from "@/components/ClosingDetails";
 import ConfirmButton from "@/components/ConfirmButton";
@@ -64,10 +64,9 @@ export default function OpportunityCard({ o, quiet }: { o: OpportunityJoined; qu
         <p className="mt-1.5 text-xs font-medium text-red-700">No next step — add one with ✎ Edit</p>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <form action={setOpportunityStage} className="flex items-center gap-1">
-          <input type="hidden" name="id" value={o.id} />
-          <StageSelect stage={o.stage} stages={Object.entries(STAGES).map(([key, s]) => ({ key, label: s.label, icon: s.icon }))} />
-        </form>
+        <div className="flex items-center gap-1">
+          <StageSelect id={o.id} stage={o.stage} stages={Object.entries(STAGES).map(([key, s]) => ({ key, label: s.label, icon: s.icon, column: s.column }))} />
+        </div>
         {/* Expands inline (full card width) rather than as an absolutely
             positioned popover, which the board's overflow-x-auto clipped. */}
         <ClosingDetails className="group open:basis-full">

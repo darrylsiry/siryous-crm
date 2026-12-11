@@ -103,9 +103,9 @@ export const TOOLS = {
   web: "WebSearch,WebFetch",
   /**
    * Search only: no WebFetch, so nothing the model reads can make it request
-   * an address of an attacker's choosing. For runs whose prompt holds more
-   * than the one public subject being researched (the News Feed's batch of
-   * contacts).
+   * an address of an attacker's choosing. For a run whose prompt holds more
+   * than the one public subject being researched. (No step uses it today: the
+   * News Feed, which did, now asks a news index itself. See lib/newsSource.ts.)
    */
   webSearch: "WebSearch",
   gmailRead:
@@ -114,6 +114,12 @@ export const TOOLS = {
   gmailHeaders: "mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread",
   /** The Inbox's reading step: named messages only (gmailGuard "bodies"). */
   gmailMessage: "mcp__claude_ai_Gmail__get_message",
+  /**
+   * The one Gmail write any run may have: a draft, never a send. Only with
+   * gmailGuard "draft", which lets through exactly the recipients, subject
+   * and text the CRM wrote (lib/gmailDraft.ts).
+   */
+  gmailDraft: "mcp__claude_ai_Gmail__create_draft",
   calendarRead:
     "mcp__claude_ai_Google_Calendar__list_events,mcp__claude_ai_Google_Calendar__get_event,mcp__claude_ai_Google_Calendar__search_events,mcp__claude_ai_Google_Calendar__list_calendars",
   zoomRead:
@@ -171,7 +177,11 @@ const CONNECTOR_WRITE_TOOLS: Record<string, string[]> = {
  * only); after one it records Gmail's raw answer in `runDir`, which is what
  * the CRM reads (lib/inbox.ts), not the model's account of it.
  */
-export type GmailGuard = { step: "headers"; runDir: string } | { step: "bodies"; runDir: string; ids: string[] };
+export type GmailGuard =
+  | { step: "headers"; runDir: string }
+  | { step: "bodies"; runDir: string; ids: string[] }
+  /** One create_draft, matching <runDir>/draft.json (written by lib/gmailDraft.ts). */
+  | { step: "draft"; runDir: string };
 
 /** The guard script: next to the app it serves (the server runs from the CRM folder). */
 export const GMAIL_GUARD = () => path.join(process.cwd(), "scripts", "gmail-guard.mjs");
@@ -195,7 +205,8 @@ export function claudeArgs(model: string, allowedTools: string, gmailGuard?: Gma
   const deny = DISALLOWED_TOOLS.split(",");
   for (const web of ["WebSearch", "WebFetch"]) if (!granted.includes(web)) deny.push(web);
   for (const [server, tools] of Object.entries(CONNECTOR_WRITE_TOOLS)) {
-    if (granted.some((t) => t.startsWith(`${server}__`))) deny.push(...tools.map((t) => `${server}__${t}`));
+    // A write tool is blocked unless the grant names it (only TOOLS.gmailDraft ever does).
+    if (granted.some((t) => t.startsWith(`${server}__`))) deny.push(...tools.map((t) => `${server}__${t}`).filter((t) => !granted.includes(t)));
     else deny.push(server);
   }
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", model];
@@ -272,6 +283,7 @@ function toolEvent(name: string, input: Record<string, unknown> | undefined): Pr
   }
   if (name.includes("Gmail")) {
     if (name.endsWith("search_threads")) return { t: "gmail", label: `Searching Gmail: “${trunc(q, 80)}”`, ts };
+    if (name.endsWith("create_draft")) return { t: "gmail", label: "Saving the Gmail draft", ts };
     return { t: "gmail", label: "Reading an email thread", ts };
   }
   if (name.includes("Calendar")) {

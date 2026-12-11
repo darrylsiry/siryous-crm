@@ -208,8 +208,8 @@ export default function ImportForm() {
                 <label className="flex items-start gap-2 py-0.5">
                   <input type="radio" name="keep_warm" value="no" checked={keepWarm === "no"} onChange={() => setKeepWarm("no")} className="mt-1" />
                   <span>
-                    <b className="font-medium">Not yet — I&apos;ll choose who matters</b> (recommended). They&apos;re on the People page; give
-                    someone a cadence from their profile to start keeping them warm.
+                    <b className="font-medium">Not yet — I&apos;ll choose who matters</b> (recommended). They&apos;re on the People page; to keep
+                    someone warm, click ＋ Keep warm beside them on Keep Warm, or set a cadence with ✎ Edit on their profile.
                   </span>
                 </label>
                 <label className="flex items-start gap-2 py-0.5">
@@ -246,7 +246,7 @@ export default function ImportForm() {
             <p className="mt-1 text-xs text-stone-500">
               Done. See them on the <Link href="/people" className="underline">People</Link> page; companies created here start as 🌱 New with no
               profile text — Intake or the profile pages can fill that in.
-              {state.keepWarm ? "" : " They aren't on Keep Warm until you give someone a cadence in their snapshot."}
+              {state.keepWarm ? "" : " They aren't on Keep Warm until you click ＋ Keep warm beside them there, or set a cadence with ✎ Edit on their profile."}
             </p>
           </div>
           <ReportView report={state.report} update={state.update} future={false} />

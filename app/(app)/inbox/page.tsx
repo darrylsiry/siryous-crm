@@ -145,7 +145,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
           <span>
             Check automatically
             <span className="block text-xs text-stone-500">
-              Each check is one Claude run with Gmail read access, so it checks less often while you&rsquo;re away. Off,
+              Each check is two short Claude runs with Gmail read access, so it checks less often while you&rsquo;re away. Off,
               &ldquo;Check now&rdquo; still works.
             </span>
           </span>

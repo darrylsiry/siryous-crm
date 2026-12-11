@@ -12,6 +12,7 @@ import Markdown from "@/components/Markdown";
 import ActivityFeed from "@/components/ActivityFeed";
 import FeedRecap from "@/components/FeedRecap";
 import PendingButton from "@/components/PendingButton";
+import AiStatusBanner from "@/components/AiStatusBanner";
 import AiRouteNote from "@/components/AiRouteNote";
 import ErrorExplain from "@/components/ErrorExplain";
 import { typicalRunSeconds } from "@/lib/progress";
@@ -123,6 +124,7 @@ export default async function BriefPage({ params }: { params: Promise<{ id: stri
         <>
           <h1 className="text-2xl font-bold tracking-tight">The brief couldn&apos;t be written</h1>
           <ErrorExplain error={brief.error} />
+          <AiStatusBanner className="print:hidden" />
           <form action={retryPrep.bind(null, brief.id)}>
             <PendingButton label="Try again" pendingLabel="Starting…" disabled={!ai.aiUsable} />
           </form>
@@ -148,6 +150,7 @@ export default async function BriefPage({ params }: { params: Promise<{ id: stri
               {brief.focus ? ` · focus: ${brief.focus}` : ""} — verify anything attributed to Gmail or the web before relying on it.
             </p>
           </article>
+          <AiStatusBanner className="print:hidden" />
           <section className="rounded-xl border border-stone-200 bg-white p-5 print:hidden">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">✎ Log this meeting</h2>
             <form action={analyzeLog} className="mt-3 space-y-3">

@@ -242,7 +242,7 @@ describe("profile edits", () => {
   });
 
   test("Add person keeps the phone", async () => {
-    await run(() => createPerson(form({ name: "Lena Park", phone: "+1 555 0100", status_key: "new" })));
+    await run(() => createPerson(null, form({ name: "Lena Park", phone: "+1 555 0100", status_key: "new" })));
     assert.equal(one<{ phone: string }>(`SELECT phone FROM people WHERE slug='lena-park'`).phone, "+1 555 0100");
   });
 });

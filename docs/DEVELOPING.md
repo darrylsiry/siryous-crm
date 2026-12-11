@@ -130,11 +130,12 @@ create and use a separate, empty `data/crm.db`.
 | `LOCAL_LLM_TEMPERATURE` | `0.3` | Sampling temperature. |
 | `LOCAL_LLM_ALLOW_REMOTE` | unset | Set to `1` to allow a non-private Ollama host. The prompt carries the whole roster, so the URL guard (`validateOllamaUrl` in `lib/settings.ts`) refuses public hosts otherwise. |
 | `AI_PROVIDER` | `local` | `local` or `claude` for the tool-less write steps. |
-| `AI_FALLBACK` | `none` | `claude` or `none`: what to do when Ollama is unavailable. Never applies to the Coach or to drafts made from Inbox emails (`runModel`'s `fallback: false`). |
+| `AI_FALLBACK` | `none` | `claude` or `none`: what to do when Ollama is unavailable. Never applies to the Coach, to drafts made from Inbox emails or to the News Feed's unattended scan (`runModel`'s `fallback: false`). |
 | `CLAUDE_BIN` | unset | Path to the Claude Code CLI if it isn't on PATH, in `~/.local/bin` or `/opt/homebrew/bin`. |
 | `LOCAL_LLM_KEEP_ALIVE` | `1m` | How long Ollama keeps the model loaded after a request (`0` unloads at once); the `ai.keep_alive` setting wins. |
 | `OWNER_CONFIG` | `config/owner.json` | Alternative path to the owner profile. |
 | `VOCAB_CONFIG` | `config/vocab.json` | Alternative path to the vocabulary overrides. |
+| `CRM_NEWS_FEED_URL` | unset | A stub that stands in for the news index, for tests and development. Honoured only for `http://127.0.0.1` or `http://localhost`; anything else is ignored, because the search text holds contacts' names. |
 | `CRM_NO_OPEN` | unset | `1` stops the server opening the sign-in link in a browser on first run (the launchers set it because they open it themselves). |
 | `PORT` | `3000` | Leave unset. `next start`/`next dev` listen on it, but the launchers, the sign-in cookie and the docs all assume 3000. |
 | `NEXT_TELEMETRY_DISABLED` | unset | The launchers and CI set it to `1`. |
@@ -217,7 +218,9 @@ and server actions share them however Next.js bundles those entries.
 | Prep    | two separate runs: (1) Calendar + Gmail, no web — what's changed since last touch (and which meeting is next, in auto mode); (2) web only, given just the person's public name/role/company — recent public news. Kept apart so a session that reads your email never holds a tool that can send data out | write the brief |
 | Coach   | none | advice, chat replies, closing summary |
 | Inbox   | Two Gmail runs on Haiku, each limited by `scripts/gmail-guard.mjs` (a PreToolUse hook passed with `--settings`, `\|\| exit 2` so a hook that can't start blocks too): first the messages delivered to the CRM address since the last check, as headers only (metadata views, never a subject or text); then `get_message`, by id, for the messages Gmail labels SENT. The same script, as a PostToolUse hook, writes what Gmail returned to `<tmp run dir>/gmail.jsonl` (0600, removed after the run), and that record is all the CRM reads (`GmailRecordSchema` / `parseGmailRecord` in `lib/schemas.ts`): the model's reply is ignored, so a message can't make it misreport a sender, and a run that never reached Gmail doesn't count. Anyone else's is stored as ignored, headers only. A listed owner address without SENT could be a forged From, so it is stored as `held`, headers only, until the owner clicks **Read this email** (`readHeldMessage`, one more such run for that id); it stays unverified, and only `verified` mail has a note at its top read as instructions. The second run's sender must match the first's. Runs on a schedule, or "Check now". A check must actually reach Gmail to count, and `inboxCheckDue()` in `lib/inboxRoute.ts` sets the pace: `inbox.poll_minutes` while the owner is using the app, every four hours otherwise | routed locally by `lib/inboxRoute.ts` into Log / Intake drafts, written by the local model as above |
-| News Feed | web search/fetch only, ~10 contacts per run, daily once turned on (opt-in; `news.enabled`) | none — Claude returns the stories as JSON; `lib/newsCore.ts` validates and de-duplicates them |
+| News Feed | none. The CRM itself asks Bing News's RSS feed (`lib/newsSource.ts`, a plain `fetch`, no model) for each person (name and employer) and company (name and the first words of its industry), daily once turned on (opt-in; `news.enabled`, which counts only with `news.source` naming the index it was chosen for) | screening: which of the listed headlines are news about the subject. `lib/newsCore.ts` first drops what is out of the date window, doesn't name the subject or is plainly not news; the model answers with headline numbers only, so what is stored is the feed's own text. Turned-down headlines are remembered in `news_skipped`, so each is screened once. An unattended scan never falls back to Claude |
+| Ask bar (Dashboard) | none | answers any question, streamed (`POST /api/chat`, `lib/chat.ts`). Always the local model, never the Claude fallback; with "Use my CRM data" ticked the prompt carries the records of every person and company the conversation names (matched on names in code across the whole CRM, `lib/chatRecords.ts`: profile, people, deals, to-dos, interactions), other records that mention the question's words, a directory of every company and person, and the standing lists (deals, to-dos, waiting-on items, people due a touch, latest interactions), all trimmed to the context window. The answer's footnote names the records that were opened. The thread lives only in the browser tab (sessionStorage) |
+| Pipeline update (Pipeline → ✉ Pipeline update) | one guarded Gmail `create_draft` on Haiku, only when the owner clicks **Save to Gmail drafts** or the weekly run is on (see below) | the overview paragraph; the stage lists and "what changed" (against the last update's stored snapshot) are built in code (`lib/pipelineUpdate.ts`) |
 
 If a fetch step fails (expired Claude login, connector hiccup), Intake and Prep
 continue from local data and say so in the result; Log needs the content, so it
@@ -255,7 +258,14 @@ business touching the machine. Zoom/Gmail/Calendar/Drive access comes from the
 claude.ai connectors already authorised for the CLI. Nothing the AI produces
 touches the database until it has passed a human review step (the Intake and
 Log review screens, the Coach's tick-to-record proposals), and no granted tool
-can send, write, or delete anything external. `explainClaudeError` turns the
+can send or delete anything external. The one write grant is `TOOLS.gmailDraft`
+(`create_draft`, never a send), used only by `lib/gmailDraft.ts` for the
+pipeline update: the CRM writes the expected recipients, subject and text to
+`<run dir>/draft.json`, and `scripts/gmail-guard.mjs` (step `draft`) refuses
+any call that doesn't match them (compared loosely: quotes, dashes and
+whitespace), any second draft, and cc, bcc, attachments, HTML, replies and
+signatures. As with the Inbox, Gmail's own answer, recorded by the
+PostToolUse hook, is the proof the draft exists, not the model's reply. `explainClaudeError` turns the
 CLI's raw failures into the messages the README's troubleshooting section keys
 on (expired login, CLI missing).
 
@@ -274,9 +284,7 @@ on (expired login, CLI missing).
   Calendar/Gmail step — plus, in auto mode (no person chosen), the roster's
   slugs, names, roles, companies, statuses and tags so it can match calendar
   events — and their public name/role/company for its web step (never the
-  dossier or interaction log); for the News Feed, once turned on, each
-  person's name, role, employer and location and each company's name,
-  industry, HQ, website and up to three roster contacts there; the owner's
+  dossier or interaction log); the owner's
   name and practice description from `config/owner.json` in the prompts that
   describe the owner; and the entire prompt of a write step when Claude is the
   chosen provider (Settings → Where the AI runs, or the coach's own AI — which
@@ -284,6 +292,16 @@ on (expired login, CLI missing).
   owner turned the Claude fallback on (it is off by default, and never
   applies to the Coach or to Inbox drafts) — that prompt includes the contact
   roster.
+- **To Microsoft's Bing News, for the News Feed once it is turned on:** one
+  search per subject, built by `newsQuery()` in `lib/newsCore.ts` (a person's
+  name and employer; a company's name and the first words of its industry),
+  sent by `fetchHeadlines()` in `lib/newsSource.ts` with redirects refused.
+  Errors and log lines never quote the search. The screening prompt (name,
+  context line, listed headlines) follows the write-step rules above.
+- **To Anthropic and Gmail, for the pipeline update:** the finished email
+  (recipients, subject, the overview and the deal list: deal names, kinds and
+  contacts) when it is saved to Gmail drafts, by the button or the weekly run.
+  Writing it, and the Ask bar, stay on the local model.
 - **To wherever backups point:** a daily copy of the whole database goes to the
   backup folder (default `data/backups`; a synced cloud folder only if you set
   one).
@@ -301,11 +319,13 @@ the `settings` table (`lib/settings.ts`, keys `ai.model`, `ai.ollama_url`,
 `backup.dir` (plus the `backup.last_*` status keys), `coach.tone`, `coach.use_profile`, `coach.context_dir`,
 `coach.provider`, `coach.model`; the Inbox and News Feed pages store
 `inbox.address`, `inbox.enabled`, `inbox.poll_minutes`,
-`inbox.extra_owner_emails`, `news.enabled`, and their `*.last_poll_at` /
+`inbox.extra_owner_emails`, `news.enabled`, `news.source`, and their `*.last_poll_at` /
 `inbox.last_attempt_at` / `inbox.follow_up_at` / `*.last_run_at` / `*.last_error` status keys,
 `inbox.last_result` (the last "Check now", which now runs in the background),
-the sidebar's `app.last_active_at`, and the Dashboard's
-`setup.checklist_hidden`) and apply to the next run; the defaults come from the
+the sidebar's `app.last_active_at`, the Dashboard's
+`setup.checklist_hidden`, and the pipeline update's `update.to`,
+`update.greeting`, `update.signoff`, `update.audience`, `update.details`,
+`update.weekly` and `update.day`) and apply to the next run; the defaults come from the
 environment. `coach.provider`/`coach.model` let the coach run on a different
 model (or on Claude) than the rest of the app: `getCoachSettings().route` is
 spread into the coach's `runModel`/`runWithProgress` calls, which accept
@@ -315,6 +335,16 @@ and a reply style; every coach prompt in `lib/coachai.ts` is assembled from
 them, so adding a level is a matter of adding a spec there. The model must be pulled
 (`ollama pull gemma4:26b`) and Ollama running (`ollama serve`, or the menu-bar
 app).
+
+The **weekly pipeline update** runs from a loop that `instrumentation.ts`
+starts (`startPipelineUpdateLoop`, every 15 minutes). Once `update.weekly` is
+on, from 8 a.m. on the chosen day (`update.day`, Friday by default) it writes
+that week's update (`origin = 'weekly'` in `pipeline_updates`) on the local
+model only, with no Claude fallback, then saves it to Gmail drafts. A failed
+step is retried two hours later, four tries at most. If the app isn't running
+on the day, the update is written when it next is, up to the end of that week
+(Sunday); a week missed entirely is skipped, not doubled up. Nothing is ever sent: the owner
+opens the draft and sends it.
 
 Intake refuses to create a second profile for a name that already exists
 unless you explicitly opt in on the review screen; if a duplicate slips through
@@ -553,8 +583,8 @@ date parsing (`lib/dates.mjs`), slugs, the model-output schemas, the Ollama URL
 guard and settings storage, the schema bootstrap and its date-normalisation
 migration, the effective-bucket / keep-warm queries, markdown sanitisation,
 the access-token proxy, vocabulary loading, coach tones, the Log hint, Inbox
-routing and polling, the News Feed's parsing, de-duplication, storage and
-scans, the AI pipeline (fallback rules, the bounded roster, JSON extraction and
+routing and polling, the News Feed's search text, feed parsing, screening,
+de-duplication, storage and scans, the AI pipeline (fallback rules, the bounded roster, JSON extraction and
 repair, the local-model queue), Intake/Log confirmation rollback, CSV import,
 merging, slugs in any script, the status → cadence rule, last-touch
 recomputation, section-save conflicts, to-do editing, search coverage,

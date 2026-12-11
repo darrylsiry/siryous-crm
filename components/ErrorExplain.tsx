@@ -1,4 +1,4 @@
-import { CANCELLED } from "@/lib/progress";
+import { CANCELLED, CANCELLED_UPDATE } from "@/lib/progress";
 
 /**
  * A failed run's error, led by one plain sentence of what to do, with the
@@ -22,7 +22,7 @@ export function plainError(error: string): { lead: string; detail: string | null
 
 export default function ErrorExplain({ error }: { error: string | null }) {
   if (!error) return null;
-  if (error === CANCELLED) {
+  if (error === CANCELLED || error === CANCELLED_UPDATE) {
     return <p className="rounded-lg border border-stone-200 bg-stone-50 p-4 text-sm text-stone-700">{error}</p>;
   }
   const { lead, detail } = plainError(error);

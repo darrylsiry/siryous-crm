@@ -5,6 +5,7 @@ export async function register() {
     const { startBackupLoop } = await import("./lib/backup.mjs");
     const { startInboxLoop } = await import("./lib/inbox");
     const { startNewsLoop } = await import("./lib/news");
+    const { startPipelineUpdateLoop } = await import("./lib/pipelineUpdate");
     const { authEnabled, createSignInCode, tokenPath, wasJustCreated } = await import("./lib/auth.mjs");
     const db = getDb();
 
@@ -26,7 +27,7 @@ export async function register() {
     // leave the row "analyzing" forever (and a stuck weekly coach session
     // blocks the whole week). Mark them failed so the UI offers a retry.
     const note = "Interrupted by a server restart — start it again.";
-    for (const table of ["intake_drafts", "log_drafts", "briefs", "coach_sessions"]) {
+    for (const table of ["intake_drafts", "log_drafts", "briefs", "coach_sessions", "pipeline_updates"]) {
       try {
         // A draft caught mid-confirm just goes back to reviewable.
         db.prepare(`UPDATE ${table} SET status='ready' WHERE status='confirming'`).run();
@@ -37,6 +38,16 @@ export async function register() {
       } catch {
         /* table missing on a very old DB — schema init will add it */
       }
+    }
+
+    // A Gmail draft that was being saved: say it may not have been made.
+    try {
+      const n = db
+        .prepare(`UPDATE pipeline_updates SET draft_status='error', draft_error=? WHERE draft_status='drafting'`)
+        .run("Interrupted by a server restart. Look in Gmail's Drafts before saving it again.").changes;
+      if (n) console.log(`[startup] marked ${n} interrupted Gmail draft(s) as failed`);
+    } catch {
+      /* table missing on a very old DB */
     }
 
     // A coach reply/close that was mid-run when the server died still holds
@@ -52,8 +63,10 @@ export async function register() {
     startBackupLoop(db);
     // Mail-in: checks the CRM address on a schedule when it is turned on (/inbox).
     startInboxLoop();
-    // News Feed: a daily web search for news about roster people and companies (/news).
+    // News Feed: a daily look-up of roster people and companies in a news index, once turned on (/news).
     startNewsLoop();
+    // Pipeline update: once turned on, written and saved to Gmail drafts on the chosen day (Pipeline → Update).
+    startPipelineUpdateLoop();
   }
 }
 

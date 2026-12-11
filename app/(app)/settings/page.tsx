@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getAiSettings, getCoachSettings, getSetting } from "@/lib/settings";
 import { coachToneChoices } from "@/lib/coachTone";
-import { getAiStatus } from "@/lib/aiStatus";
+import { getAiStatus, isCloudChoice } from "@/lib/aiStatus";
+import { canWrite } from "@/lib/llm";
 import { getDb } from "@/lib/db";
 import { backupHealth } from "@/lib/backup.mjs";
 import { loadOwner } from "@/lib/owner.mjs";
@@ -14,7 +15,7 @@ import { getInboxSettings } from "@/lib/inbox";
 import KeepTypedForm from "@/components/KeepTypedForm";
 import PendingButton from "@/components/PendingButton";
 import FlashBanner from "@/components/FlashBanner";
-import { OLLAMA_SITE } from "@/components/AiStatusBanner";
+import AiStatusBanner, { OLLAMA_SITE } from "@/components/AiStatusBanner";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,9 @@ export default async function SettingsPage({
   const s = getAiSettings();
   const ai = await getAiStatus();
   const models = ai.model.available;
+  // What the pickers offer: models that can write (an embedding-only one can't), plus whichever is chosen now.
+  const sameTag = (name: string, tag: string | null | undefined) => Boolean(tag) && (name === tag || name === `${tag}:latest`);
+  const choices = (current: string | null | undefined) => models.filter((m) => canWrite(m) || sameTag(m.name, current));
   const modelListed = ai.model.ok;
   const backup = backupHealth(getDb());
   const owner = loadOwner();
@@ -46,6 +50,11 @@ export default async function SettingsPage({
   // The coach's AI choice as one select value: "default" | "claude" | "local:<model>".
   const coachAiValue = coach.provider === "claude" ? "claude" : coach.provider === "local" && coach.model ? `local:${coach.model}` : "default";
   const coachModelListed = !coach.model || models.some((m) => m.name === coach.model || m.name === `${coach.model}:latest`);
+  // Ollama's cloud models run on its servers: never listed as a choice, and named as such when one is set.
+  const coachModelCloud = Boolean(coach.model && isCloudChoice(coach.model, ai.model.cloud));
+  const cloudNote = ai.model.cloud.length
+    ? ` Ollama's cloud models (${ai.model.cloud.join(", ")}) aren't listed: they run on Ollama's servers, not on this Mac.`
+    : "";
   const isMac = process.platform === "darwin";
   const inboxAddress = getInboxSettings().address;
 
@@ -55,7 +64,7 @@ export default async function SettingsPage({
         <h1 className="text-2xl font-bold tracking-tight">⚙ Settings</h1>
         <p className="mt-1 text-sm text-stone-600">
           Who you are, where the AI runs and which model does the thinking for Intake, Log, Prep and Coach, and where
-          backups go. Changes apply straight away — no restart needed.
+          backups go. Changes apply as soon as you save — no restart needed.
         </p>
       </header>
 
@@ -217,16 +226,14 @@ export default async function SettingsPage({
             <p className="text-xs text-stone-500">Detail: {ai.ollama.reason}</p>
           </div>
         ) : (
-          <p className="mt-2 text-sm text-stone-700">
-            <span className="font-semibold text-green-700">Running</span> · {models.length} model{models.length === 1 ? "" : "s"}{" "}
-            downloaded · in use: <span className={modelListed ? "font-semibold text-green-700" : "font-semibold text-red-700"}>{s.model}</span>
-            {modelListed ? null : (
-              <span className="block text-red-700">
-                This model hasn&apos;t been downloaded yet — choose a downloaded model below, or open Terminal and run{" "}
-                <code>ollama pull {s.model}</code>.
-              </span>
-            )}
-          </p>
+          <>
+            <p className="mt-2 text-sm text-stone-700">
+              <span className="font-semibold text-green-700">Running</span> · {models.length} model{models.length === 1 ? "" : "s"}{" "}
+              downloaded · in use: <span className={modelListed ? "font-semibold text-green-700" : "font-semibold text-red-700"}>{s.model}</span>
+            </p>
+            {/* The same advice as the AI pages: which model suits this Mac, the command to copy, Check again. */}
+            {modelListed ? null : <AiStatusBanner className="mt-2" route={{ provider: "local", model: s.model }} onSettings />}
+          </>
         )}
       </section>
 
@@ -243,10 +250,11 @@ export default async function SettingsPage({
             >
               {modelListed ? null : (
                 <option value={s.model}>
-                  {s.model} (current — {ai.ollama.ok ? "not downloaded yet" : "can't check while Ollama is off"})
+                  {s.model} (current —{" "}
+                  {ai.model.isCloud ? "runs on Ollama's servers, so it isn't used" : ai.ollama.ok ? "not downloaded yet" : "can't check while Ollama is off"})
                 </option>
               )}
-              {models.map((m) => (
+              {choices(s.model).map((m) => (
                 <option key={m.name} value={m.name}>
                   {m.name}
                   {m.parameter_size ? ` · ${m.parameter_size} parameters` : ""}
@@ -256,7 +264,7 @@ export default async function SettingsPage({
             </select>
             <span className="mt-1 block text-xs text-stone-500">
               {ai.ollama.ok
-                ? "Only models already downloaded in Ollama are listed. Smaller models are faster and need less memory; larger ones write better."
+                ? `Only models downloaded to this Mac that can write are listed (not embedding models, which only index text). Smaller models are faster and need less memory; larger ones write better.${cloudNote}`
                 : "The list appears once Ollama is running. You can type a model name under Advanced instead."}
             </span>
           </label>
@@ -351,9 +359,11 @@ export default async function SettingsPage({
                 Same as everything else (currently {s.provider === "claude" ? "Claude" : `${s.model} on this Mac`})
               </option>
               {coach.provider === "local" && coach.model && !coachModelListed ? (
-                <option value={`local:${coach.model}`}>{coach.model} on this Mac (not downloaded yet)</option>
+                <option value={`local:${coach.model}`}>
+                  {coach.model} {coachModelCloud ? "(runs on Ollama's servers, so it isn't used)" : "on this Mac (not downloaded yet)"}
+                </option>
               ) : null}
-              {models.map((m) => (
+              {choices(coach.model).map((m) => (
                 <option key={m.name} value={`local:${m.name}`}>
                   {m.name} on this Mac{m.parameter_size ? ` · ${m.parameter_size}` : ""}
                 </option>
@@ -365,7 +375,17 @@ export default async function SettingsPage({
               Claude) earns its keep while Intake and Log stay on something faster.
               {coach.provider === "local" && coach.model && !coachModelListed ? (
                 <span className="block text-red-700">
-                  {coach.model} hasn&apos;t been downloaded — the coach will fail until you pick a downloaded model or run <code>ollama pull {coach.model}</code>.
+                  {coachModelCloud ? (
+                    <>
+                      {coach.model} runs on Ollama&apos;s servers, not on this Mac, so the coach won&apos;t use it — pick a model downloaded to this
+                      Mac.
+                    </>
+                  ) : (
+                    <>
+                      {coach.model} hasn&apos;t been downloaded — the coach will fail until you pick a downloaded model or run{" "}
+                      <code>ollama pull {coach.model}</code>.
+                    </>
+                  )}
                 </span>
               ) : null}
               {coach.provider === "claude" && !ai.claude.ok ? (

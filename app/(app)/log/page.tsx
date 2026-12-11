@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ConfirmButton from "@/components/ConfirmButton";
 import { getDb } from "@/lib/db";
 import { analyzeLog, discardLog } from "@/lib/logmeeting";
 import LogInput from "@/components/LogInput";
@@ -134,7 +135,11 @@ export default async function LogPage({
                     See why
                   </Link>
                   <form action={discardLog.bind(null, d.id)}>
-                    <button className="rounded-md px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100">Dismiss</button>
+                    <ConfirmButton
+                      label="Dismiss…"
+                      confirm="Dismiss this failed draft and what it was made from? Open it with See why to copy the text first if you might need it."
+                      className="rounded-md px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 disabled:opacity-60"
+                    />
                   </form>
                 </span>
               </li>

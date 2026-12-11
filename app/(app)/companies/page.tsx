@@ -4,6 +4,7 @@ import StatusPicker from "@/components/StatusPicker";
 import { createCompany } from "@/lib/actions";
 import { STATUS } from "@/lib/db";
 import PendingButton from "@/components/PendingButton";
+import KeepTypedForm from "@/components/KeepTypedForm";
 import { first, type Param } from "@/lib/params";
 import { profilePath } from "@/lib/slug";
 import { shortDate, todayLocal } from "@/lib/dates.mjs";
@@ -18,11 +19,10 @@ export const metadata = { title: "Companies" };
 export default async function CompaniesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: Param; status?: Param; duplicate?: Param; q?: Param; sort?: Param; add?: Param; flash?: Param }>;
+  searchParams: Promise<{ saved?: Param; status?: Param; q?: Param; sort?: Param; add?: Param; flash?: Param }>;
 }) {
   const sp = await searchParams;
   const status = first(sp.status);
-  const duplicate = first(sp.duplicate);
   const q = first(sp.q);
   const byTouch = first(sp.sort) === "touch";
   let companies = allCompanies();
@@ -60,11 +60,6 @@ export default async function CompaniesPage({
           ✓ Saved.
         </FlashBanner>
       ) : null}
-      {duplicate ? (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          Not created — <Link href={profilePath("companies", duplicate)} className="font-semibold underline">a company with that name already exists</Link>. Open it, or add a distinguishing detail to the name.
-        </p>
-      ) : null}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Companies</h1>
@@ -90,7 +85,7 @@ export default async function CompaniesPage({
 
       <details id="add" className="rounded-xl border border-dashed border-stone-300 bg-white p-4" open={!total || !!sp.add}>
         <summary className="cursor-pointer text-sm font-medium text-indigo-600 select-none">＋ Add a company</summary>
-        <form action={createCompany} className="mt-3 grid gap-3 sm:grid-cols-2">
+        <KeepTypedForm action={createCompany} className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-xs font-medium text-stone-600">
             Name *
             <input name="name" required className="mt-1 w-full rounded-lg border border-stone-300 px-2 py-1.5 text-sm" />
@@ -124,7 +119,7 @@ export default async function CompaniesPage({
               className={"rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"}
             />
           </div>
-        </form>
+        </KeepTypedForm>
       </details>
 
       <div className="flex flex-wrap gap-1.5 text-xs">
@@ -204,6 +199,7 @@ export default async function CompaniesPage({
                   <Link href={`/companies/${c.slug}`} className="font-semibold text-stone-900 hover:text-indigo-700">
                     {c.name}
                   </Link>
+                  {c.status_note ? <div className="max-w-52 text-xs text-stone-600 line-clamp-2">{c.status_note}</div> : null}
                 </td>
                 <td className="max-w-56 px-4 py-3 text-xs text-stone-600">
                   <span className="line-clamp-2">{c.industry ?? "—"}</span>

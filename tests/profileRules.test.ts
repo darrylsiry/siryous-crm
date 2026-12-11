@@ -65,10 +65,10 @@ describe("slugs for any name", () => {
 
   test("two people with different non-Latin names get two working profiles", async () => {
     db.exec(`DELETE FROM people; DELETE FROM companies;`);
-    await run(() => createPerson(form({ name: "王小明" })));
-    await run(() => createPerson(form({ name: "李华" })));
-    await run(() => createPerson(form({ name: "!!!" })));
-    await run(() => createCompany(form({ name: "株式会社" })));
+    await run(() => createPerson(null, form({ name: "王小明" })));
+    await run(() => createPerson(null, form({ name: "李华" })));
+    await run(() => createPerson(null, form({ name: "!!!" })));
+    await run(() => createCompany(null, form({ name: "株式会社" })));
     const slugs = (db.prepare(`SELECT slug FROM people ORDER BY id`).all() as { slug: string }[]).map((r) => r.slug);
     assert.deepEqual(slugs.slice(0, 2), ["王小明", "李华"]);
     assert.match(slugs[2], /^person-/);

@@ -187,7 +187,7 @@ describe("the coach's notes folder", () => {
 describe("whether the coach can run", () => {
   const status = (over: Partial<AiStatus>): AiStatus => ({
     ollama: { ok: true, reason: null, installedHint: null, url: "" },
-    model: { ok: true, name: "small", available: [{ name: "small:latest", size: 0, modified_at: null, parameter_size: null, quantization: null, family: null }] },
+    model: { ok: true, name: "small", available: [{ name: "small:latest", size: 0, modified_at: null, parameter_size: null, quantization: null, family: null }], cloud: [], isCloud: false },
     claude: { ok: true },
     provider: "local",
     fallbackToClaude: false,

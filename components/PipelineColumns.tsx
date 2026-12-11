@@ -8,18 +8,32 @@ import { HIDE_COLUMNS_COOKIE } from "@/lib/pipelineView";
  * Lost / passed), one per column. Which ones are hidden is kept in a cookie, so the page renders
  * the same way on the next visit; the switches answer at once, without a round trip.
  */
-const HiddenColumns = createContext<{ hidden: string[]; toggle: (stage: string) => void } | null>(null);
+const HiddenColumns = createContext<{ hidden: string[]; toggle: (stage: string) => void; show: (stage: string) => void } | null>(null);
+
+/** The board's hidden columns and their switches; null off the Pipeline board. */
+export function useHiddenColumns() {
+  return useContext(HiddenColumns);
+}
 
 export function PipelineColumns({ initialHidden, children }: { initialHidden: string[]; children: ReactNode }) {
   const [hidden, setHidden] = useState(initialHidden);
-  const toggle = (stage: string) => {
-    const next = hidden.includes(stage) ? hidden.filter((k) => k !== stage) : [...hidden, stage];
+  const save = (next: string[]) => {
     setHidden(next);
     document.cookie = next.length
       ? `${HIDE_COLUMNS_COOKIE}=${encodeURIComponent(next.join(","))}; path=/pipeline; max-age=31536000; samesite=lax`
       : `${HIDE_COLUMNS_COOKIE}=; path=/pipeline; max-age=0; samesite=lax`;
   };
-  return <HiddenColumns value={{ hidden, toggle }}>{children}</HiddenColumns>;
+  const toggle = (stage: string) => save(hidden.includes(stage) ? hidden.filter((k) => k !== stage) : [...hidden, stage]);
+  // From a toast that outlives this render: read the latest list, not the one captured here.
+  const show = (stage: string) =>
+    setHidden((current) => {
+      const next = current.filter((k) => k !== stage);
+      document.cookie = next.length
+        ? `${HIDE_COLUMNS_COOKIE}=${encodeURIComponent(next.join(","))}; path=/pipeline; max-age=31536000; samesite=lax`
+        : `${HIDE_COLUMNS_COOKIE}=; path=/pipeline; max-age=0; samesite=lax`;
+      return next;
+    });
+  return <HiddenColumns value={{ hidden, toggle, show }}>{children}</HiddenColumns>;
 }
 
 /** A column on the board; left out of sight while its switch is off. */

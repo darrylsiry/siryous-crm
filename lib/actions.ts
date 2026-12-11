@@ -94,6 +94,59 @@ export async function deleteInteraction(id: number) {
   revalidatePath("/", "layout");
 }
 
+/** The pace "＋ Keep warm" uses when the person's status has no default cadence. */
+const FALLBACK_CADENCE = 30;
+
+/**
+ * Keep Warm's "＋ Keep warm" (in the fold of people with no cadence): start tracking someone at
+ * their status's usual pace. The days can be fine-tuned later with ✎ Edit on their profile.
+ */
+export async function startKeepingWarm(personId: number): Promise<FormResult> {
+  const db = getDb();
+  const p = db.prepare(`SELECT name, status_key, cadence_days FROM people WHERE id=?`).get(Number(personId)) as
+    | { name: string; status_key: string; cadence_days: number | null }
+    | undefined;
+  if (!p) return { ok: false, message: "That person no longer exists." };
+  const days = p.cadence_days ?? DEFAULT_CADENCE[p.status_key] ?? FALLBACK_CADENCE;
+  db.prepare(`UPDATE people SET cadence_days=?, updated_at=datetime('now') WHERE id=?`).run(days, Number(personId));
+  revalidatePath("/", "layout");
+  return { ok: true, message: `${p.name} is on Keep Warm · every ${days} days` };
+}
+
+/**
+ * A profile's ✎ on a logged interaction: correct its date, channel or summary. A changed
+ * date moves last touch the way a delete and a new entry would: back if this entry had set it,
+ * forward if the new date is later. Like Log touch, a future date is refused.
+ */
+export async function updateInteraction(_prev: FormResult, formData: FormData): Promise<FormResult> {
+  const db = getDb();
+  const id = Number(formData.get("id"));
+  const row = db.prepare(`SELECT person_id, company_id, date FROM interactions WHERE id=?`).get(id) as
+    | { person_id: number | null; company_id: number | null; date: string }
+    | undefined;
+  if (!row) return { ok: false, message: "That entry no longer exists." };
+  const date = String(formData.get("date") ?? "").trim();
+  const channel = String(formData.get("channel") ?? "").trim() || null;
+  const summary = String(formData.get("summary") ?? "").trim();
+  if (!isIsoDate(date)) return { ok: false, message: "Pick the date it happened." };
+  if (date > todayLocal()) return { ok: false, message: "That date is in the future; an interaction is logged once it has happened." };
+  if (!summary) return { ok: false, message: "Write what happened first." };
+  db.transaction(() => {
+    db.prepare(`UPDATE interactions SET date=?, channel=?, summary=? WHERE id=?`).run(date, channel, summary, id);
+    if (date === row.date) return;
+    if (row.person_id) {
+      recomputeLastTouch(db, "people", "person_id", row.person_id, row.date);
+      bumpLastTouch(db, "people", row.person_id, date);
+    }
+    if (row.company_id) {
+      recomputeLastTouch(db, "companies", "company_id", row.company_id, row.date);
+      bumpLastTouch(db, "companies", row.company_id, date);
+    }
+  })();
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Updated the ${shortDate(date) || date} entry` };
+}
+
 /**
  * Permanently delete a person or company, with what goes with it (rules in
  * lib/deleteRecords.ts), then land on the People or Companies list, whose
@@ -123,7 +176,13 @@ const DATED_BUCKET = "this_week";
  * field values to put back into the form after a refusal, e.g. a record's new
  * version after someone else changed it, so saving again overwrites on purpose.
  */
-export type FormResult = { ok: boolean; message: string; fresh?: Record<string, string> } | null;
+export type FormResult = {
+  ok: boolean;
+  message: string;
+  fresh?: Record<string, string>;
+  /** A link shown after a refusal's message, e.g. to the profile that already has that name. */
+  link?: { href: string; label: string };
+} | null;
 
 /** Refuse a save on a record that changed since its form was opened, keeping what was typed. */
 function staleResult(table: "people" | "companies" | "opportunities", id: number): FormResult {
@@ -511,49 +570,69 @@ function companyFromForm(formData: FormData): number | null {
 }
 
 
-export async function createPerson(formData: FormData) {
+/**
+ * The refusal when a profile of that name exists: same rule as Intake and the MCP server, never
+ * silently create a twin. The form keeps what was typed (components/KeepTypedForm.tsx).
+ */
+function duplicateResult(table: "people" | "companies", name: string, slug: string, detail: string | null): FormResult {
+  const kind = table === "people" ? "profile" : "company";
+  const example = detail ? ` (e.g. "${name} (${detail})")` : table === "people" ? ", such as their company" : ", such as its city";
+  return {
+    ok: false,
+    message: `A ${kind} called "${name}" already exists — open it, or add a detail to the name${example}.`,
+    link: { href: profilePath(table, slug), label: `Open ${name} →` },
+  };
+}
+
+export async function createPerson(_prev: FormResult, formData: FormData): Promise<FormResult> {
   const name = String(formData.get("name") ?? "").trim();
-  if (!name) return;
+  if (!name) return { ok: false, message: "Give the person a name." };
   const db = getDb();
   const slug = slugFor(name, "person");
-  if (db.prepare(`SELECT 1 FROM people WHERE slug=?`).get(slug)) {
-    // Same rule as Intake and the MCP server: never silently create a twin.
-    redirect(`/people?duplicate=${encodeURIComponent(slug)}`);
-  }
-  const companyId = companyFromForm(formData);
+  // The company typed or picked, to suggest as the distinguishing detail.
+  const companyHint = () =>
+    str(formData, "new_company") ??
+    ((db.prepare(`SELECT name FROM companies WHERE id=?`).get(Number(formData.get("company_id")) || 0) as { name: string } | undefined)?.name ?? null);
+  if (db.prepare(`SELECT 1 FROM people WHERE slug=?`).get(slug)) return duplicateResult("people", name, slug, companyHint());
   const statusKey = oneOf(formData.get("status_key"), STATUS, "new");
   try {
-    db.prepare(
-      `INSERT INTO people (slug, name, status_key, role_title, company_id, email, phone, linkedin, next_action, cadence_days)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`
-    ).run(
-      slug,
-      name,
-      statusKey,
-      str(formData, "role_title"),
-      companyId,
-      str(formData, "email"),
-      str(formData, "phone"),
-      str(formData, "linkedin"),
-      str(formData, "next_action"),
-      DEFAULT_CADENCE[statusKey] ?? null
-    );
+    db.transaction(() => {
+      const companyId = companyFromForm(formData);
+      db.prepare(
+        `INSERT INTO people (slug, name, status_key, role_title, company_id, email, phone, linkedin, next_action, cadence_days)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      ).run(
+        slug,
+        name,
+        statusKey,
+        str(formData, "role_title"),
+        companyId,
+        str(formData, "email"),
+        str(formData, "phone"),
+        str(formData, "linkedin"),
+        str(formData, "next_action"),
+        DEFAULT_CADENCE[statusKey] ?? null
+      );
+    })();
   } catch (err) {
-    if (/UNIQUE/.test(String(err))) redirect(`/people?duplicate=${encodeURIComponent(slug)}`);
+    if (/UNIQUE/.test(String(err))) return duplicateResult("people", name, slug, companyHint());
     throw err;
   }
   revalidatePath("/", "layout");
   redirect(profilePath("people", slug));
 }
 
-export async function setOpportunityStage(formData: FormData) {
+/** A deal's stage picker. Says where the deal went, so the board can name a hidden column or the closed list. */
+export async function setOpportunityStage(formData: FormData): Promise<FormResult> {
   const id = Number(formData.get("id"));
   const stage = String(formData.get("stage") ?? "");
-  if (!id || !Object.hasOwn(STAGES, stage)) return;
-  getDb()
-    .prepare(`UPDATE opportunities SET stage=?, updated_at=datetime('now') WHERE id=?`)
-    .run(stage, id);
+  if (!id || !Object.hasOwn(STAGES, stage)) return { ok: false, message: "That stage isn't one this CRM knows." };
+  const db = getDb();
+  const deal = db.prepare(`SELECT name FROM opportunities WHERE id=?`).get(id) as { name: string } | undefined;
+  if (!deal) return { ok: false, message: "That deal no longer exists." };
+  db.prepare(`UPDATE opportunities SET stage=?, updated_at=datetime('now') WHERE id=?`).run(stage, id);
   revalidatePath("/", "layout");
+  return { ok: true, message: `${deal.name} moved to ${STAGES[stage].icon} ${STAGES[stage].label}` };
 }
 
 export async function updateOpportunity(_prev: FormResult, formData: FormData): Promise<FormResult> {
@@ -626,14 +705,12 @@ export async function deleteOpportunity(id: number) {
   revalidatePath("/", "layout");
 }
 
-export async function createCompany(formData: FormData) {
+export async function createCompany(_prev: FormResult, formData: FormData): Promise<FormResult> {
   const name = String(formData.get("name") ?? "").trim();
-  if (!name) return;
+  if (!name) return { ok: false, message: "Give the company a name." };
   const db = getDb();
   const slug = slugFor(name, "company");
-  if (db.prepare(`SELECT 1 FROM companies WHERE slug=?`).get(slug)) {
-    redirect(`/companies?duplicate=${encodeURIComponent(slug)}`);
-  }
+  if (db.prepare(`SELECT 1 FROM companies WHERE slug=?`).get(slug)) return duplicateResult("companies", name, slug, null);
   try {
     db.prepare(
       `INSERT INTO companies (slug, name, status_key, industry, website, next_action) VALUES (?,?,?,?,?,?)`
@@ -646,7 +723,7 @@ export async function createCompany(formData: FormData) {
       str(formData, "next_action")
     );
   } catch (err) {
-    if (/UNIQUE/.test(String(err))) redirect(`/companies?duplicate=${encodeURIComponent(slug)}`);
+    if (/UNIQUE/.test(String(err))) return duplicateResult("companies", name, slug, null);
     throw err;
   }
   revalidatePath("/", "layout");

@@ -15,6 +15,10 @@
  *                                             dates, labels; no subject or text)
  *   gmail-guard.mjs bodies <run-dir> <ids>    reading step: get_message for
  *                                             these ids only
+ *   gmail-guard.mjs draft <run-dir>           one create_draft whose recipients,
+ *                                             subject and text are the ones the
+ *                                             CRM wrote to <run-dir>/draft.json
+ *                                             (lib/gmailDraft.ts); never a send
  *
  * So a stranger's message is never read by the model: the listing can't
  * return text, and only the owner's own messages are fetched by id. Fails
@@ -51,6 +55,23 @@ const record = (line) => fs.appendFileSync(path.join(runDir, "gmail.jsonl"), JSO
 
 if (call.hook_event_name === "PostToolUse") {
   // Only calls this guard allowed get here. Record the call, then each message in Gmail's answer.
+  if (step === "draft") {
+    // The draft Gmail made: its id and link are what the CRM reads.
+    let draft = null;
+    try {
+      const answer = parse(call.tool_response);
+      const d = answer?.draft ?? answer;
+      if (d && typeof d.id === "string") draft = { id: d.id, threadId: d.threadId ?? null, viewUrl: typeof d.viewUrl === "string" ? d.viewUrl : null };
+    } catch {
+      /* unreadable: recorded as a call with no draft */
+    }
+    try {
+      record({ call: tool, draft });
+    } catch {
+      /* nothing recorded: the CRM treats the run as failed */
+    }
+    process.exit(0);
+  }
   try {
     const answer = parse(call.tool_response);
     record({ call: tool, ...(Array.isArray(answer?.threads) ? { threads: answer.threads.length } : {}) });
@@ -72,8 +93,68 @@ if (step === "headers") {
   const allowed = new Set(idList.split(",").filter(Boolean));
   if (tool === "get_message" && allowed.has(String(input.messageId ?? ""))) process.exit(0);
   refuse(`this step may only call get_message, for these message ids: ${[...allowed].join(", ") || "(none)"}.`);
+} else if (step === "draft") {
+  checkDraft();
 }
 refuse("no Gmail access was granted for this step.");
+
+/**
+ * The draft step: one create_draft, with exactly the recipients, subject and
+ * text in draft.json. Quotes, dashes and spacing are compared loosely (a model
+ * copying text may change "—" to "-"); words, numbers and addresses must match.
+ */
+function checkDraft() {
+  if (tool !== "create_draft") refuse("this step may only call create_draft.");
+  let want;
+  try {
+    want = JSON.parse(fs.readFileSync(path.join(runDir, "draft.json"), "utf8"));
+  } catch {
+    refuse("the draft this run is for couldn't be read.");
+  }
+  let made = "";
+  try {
+    made = fs.readFileSync(path.join(runDir, "gmail.jsonl"), "utf8");
+  } catch {
+    /* none yet */
+  }
+  if (made.includes('"call":"create_draft"')) refuse("the draft has already been made. Don't make another: reply DONE.");
+  for (const k of ["cc", "bcc", "attachments"]) {
+    if (input[k] != null && !(Array.isArray(input[k]) && input[k].length === 0)) refuse(`leave out "${k}".`);
+  }
+  for (const k of ["htmlBody", "replyToMessageId"]) if (input[k] != null && input[k] !== "") refuse(`leave out "${k}".`);
+  if (input.includeSignature === true) refuse('leave out "includeSignature".');
+  const addrs = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((a) => String(a).trim().toLowerCase()).filter(Boolean).sort().join(",");
+  if (addrs(input.to) !== addrs(want.to)) {
+    refuse(`"to" must be exactly ${JSON.stringify(want.to ?? [])}${want.to?.length ? "" : " (no recipients)"}.`);
+  }
+  if (loose(input.subject) !== loose(want.subject)) refuse(`"subject" must be exactly ${JSON.stringify(want.subject)}.`);
+  const got = loose(input.body);
+  const exp = loose(want.body);
+  if (got !== exp) {
+    let i = 0;
+    while (i < got.length && i < exp.length && got[i] === exp[i]) i++;
+    // Show the difference from the start of its word.
+    while (i > 0 && !/\s/.test(exp[i - 1])) i--;
+    refuse(
+      `"body" must be exactly the text given, unchanged. It differs at character ${i}: expected ${JSON.stringify(exp.slice(i, i + 60))}, got ${JSON.stringify(got.slice(i, i + 60))}. Call create_draft again with the body copied exactly.`
+    );
+  }
+  process.exit(0);
+}
+
+/** Text compared for the draft step: same words, numbers and line breaks; typography and spacing may differ. */
+function loose(s) {
+  return String(s ?? "")
+    .normalize("NFKC")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u2018\u2019\u201A\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u2033]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/[ \t\u00A0]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 /** A connector answer as an object: it may arrive as JSON text or as content blocks holding it. */
 function parse(response) {

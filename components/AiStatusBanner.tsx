@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { approxDownloadSize, getAiStatus, recommendedModel, routeUsable, type AiStatus } from "@/lib/aiStatus";
-import { modelListed } from "@/lib/llm";
+import { approxDownloadSize, getAiStatus, isCloudChoice, recommendedModel, routeUsable, type AiStatus } from "@/lib/aiStatus";
+import { canWrite, modelListed } from "@/lib/llm";
 import { useModel } from "@/lib/settingsActions";
 import type { Provider } from "@/lib/settings";
 import CopyButton from "@/components/CopyButton";
@@ -46,6 +46,19 @@ export function aiOffExplanation(
   }
   const rec = recommendedModel();
   const configured = status.model.name;
+  if (status.model.isCloud) {
+    // Ollama lists it, but it runs on Ollama's servers: offer this Mac's models instead (or one to download).
+    const writers = status.model.available.filter(canWrite).length;
+    return {
+      text:
+        `AI features are off — ${configured} runs on Ollama's servers, not on this Mac, so this CRM won't send your contacts and notes to it. ` +
+        (writers ? "Choose a model downloaded to this Mac." : "Download one to this Mac instead.") +
+        claudeNote,
+      getOllama: false,
+      settingsHint: true,
+      pull: writers ? null : { model: rec.model, size: rec.size, memoryGb: rec.memoryGb },
+    };
+  }
   // Suggest the configured model when it suits this Mac (or no better fit is known); else the one that does.
   const pull =
     configured === rec.model || !approxDownloadSize(configured)
@@ -84,8 +97,11 @@ function withCode(text: string) {
 export default async function AiStatusBanner({
   className = "",
   route,
+  onSettings = false,
 }: {
   className?: string;
+  /** Shown on Settings itself: leave out the "Open Settings" link. */
+  onSettings?: boolean;
   /** A feature with its own AI choice (the Coach): judge that route instead of the app-wide one. */
   route?: { provider: Provider; model: string };
 }) {
@@ -94,7 +110,12 @@ export default async function AiStatusBanner({
     ? {
         ...base,
         provider: route.provider,
-        model: { ...base.model, name: route.model, ok: base.ollama.ok && modelListed(base.model.available.map((m) => m.name), route.model) },
+        model: {
+          ...base.model,
+          name: route.model,
+          ok: base.ollama.ok && modelListed(base.model.available.map((m) => m.name), route.model),
+          isCloud: isCloudChoice(route.model, base.model.cloud),
+        },
         aiUsable: routeUsable(base, route),
         // A feature with its own route (the Coach) never falls back to Claude.
         fallbackToClaude: false,
@@ -106,11 +127,17 @@ export default async function AiStatusBanner({
     return (
       <div role="alert" className={box}>
         <p>
-          <b>⚠ The AI on this Mac isn&apos;t running.</b> If you continue, what you enter here and your contact list go to Anthropic
+          <b>⚠ {status.ollama.ok && status.model.isCloud ? "The AI on this Mac isn't set up." : "The AI on this Mac isn't running."}</b> If you continue, what you enter here and your contact list go to Anthropic
           through Claude instead of staying on this Mac.
         </p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium">
-          <span>{status.ollama.ok ? `Download ${status.model.name} (see Settings) to stay private.` : "Open Ollama to stay private."}</span>
+          <span>
+            {!status.ollama.ok
+              ? "Open Ollama to stay private."
+              : status.model.isCloud
+                ? `${status.model.name} runs on Ollama's servers, so it isn't used: choose a model downloaded to this Mac in Settings to stay private.`
+                : `Download ${status.model.name} (see Settings) to stay private.`}
+          </span>
           <RefreshButton />
           <Link href="/settings#ai" className="underline">
             Turn the Claude fallback off in Settings
@@ -121,7 +148,8 @@ export default async function AiStatusBanner({
   }
   const why = aiOffExplanation(status);
   if (!why) return null;
-  const downloaded = status.model.available.map((m) => m.name);
+  // One-click choices: this Mac's models that can write (never an embedding-only one, nor a cloud one — those aren't listed).
+  const downloaded = status.model.available.filter(canWrite).map((m) => m.name);
   const pulledAlready = why.pull && downloaded.some((d) => d === why.pull!.model || d === `${why.pull!.model}:latest`);
   return (
     <div role="status" className={box}>
@@ -155,7 +183,7 @@ export default async function AiStatusBanner({
           ))}
         </div>
       ) : null}
-      {why.getOllama || why.settingsHint || !why.pull ? (
+      {why.getOllama || (why.settingsHint && !onSettings) || !why.pull ? (
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium">
           {why.getOllama ? (
             <a href={OLLAMA_SITE} target="_blank" rel="noreferrer" className="underline">
@@ -163,7 +191,7 @@ export default async function AiStatusBanner({
             </a>
           ) : null}
           {!why.pull && status.provider !== "claude" ? <RefreshButton /> : null}
-          {why.settingsHint ? (
+          {why.settingsHint && !onSettings ? (
             <Link href="/settings#ai" className="underline">
               Open Settings
             </Link>

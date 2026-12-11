@@ -4,6 +4,7 @@ import StatusPicker from "@/components/StatusPicker";
 import { createPerson } from "@/lib/actions";
 import { STATUS } from "@/lib/db";
 import PendingButton from "@/components/PendingButton";
+import KeepTypedForm from "@/components/KeepTypedForm";
 import SearchSelect from "@/components/SearchSelect";
 import { first, type Param } from "@/lib/params";
 import { profilePath } from "@/lib/slug";
@@ -19,12 +20,11 @@ export const metadata = { title: "People" };
 export default async function PeoplePage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: Param; status?: Param; q?: Param; duplicate?: Param; sort?: Param; add?: Param; flash?: Param }>;
+  searchParams: Promise<{ saved?: Param; status?: Param; q?: Param; sort?: Param; add?: Param; flash?: Param }>;
 }) {
   const sp = await searchParams;
   const status = first(sp.status);
   const q = first(sp.q);
-  const duplicate = first(sp.duplicate);
   const byTouch = first(sp.sort) === "touch";
   let people = allPeople();
   const total = people.length;
@@ -65,11 +65,6 @@ export default async function PeoplePage({
           ✓ Saved.
         </FlashBanner>
       ) : null}
-      {duplicate ? (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          Not created — <Link href={profilePath("people", duplicate)} className="font-semibold underline">a profile with that name already exists</Link>. Open it, or add a distinguishing detail to the name.
-        </p>
-      ) : null}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">People</h1>
@@ -96,7 +91,7 @@ export default async function PeoplePage({
         <summary className="cursor-pointer text-sm font-medium text-indigo-600 select-none">
           ＋ Add a person
         </summary>
-        <form action={createPerson} className="mt-3 grid gap-3 sm:grid-cols-2">
+        <KeepTypedForm action={createPerson} className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-xs font-medium text-stone-600">
             Name *
             <input name="name" required className="mt-1 w-full rounded-lg border border-stone-300 px-2 py-1.5 text-sm" />
@@ -140,7 +135,7 @@ export default async function PeoplePage({
           <div className="sm:col-span-2">
             <PendingButton label="Create profile" pendingLabel="Creating…" className={"rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"} />
           </div>
-        </form>
+        </KeepTypedForm>
       </details>
 
       <div className="flex flex-wrap gap-1.5 text-xs">
@@ -254,6 +249,7 @@ export default async function PeoplePage({
                   {p.role_title ? (
                     <div className="text-xs text-stone-500 max-w-52 truncate">{p.role_title}</div>
                   ) : null}
+                  {p.status_note ? <div className="max-w-52 text-xs text-stone-600 line-clamp-2">{p.status_note}</div> : null}
                 </td>
                 <td className="px-4 py-3">
                   {p.company_slug ? (

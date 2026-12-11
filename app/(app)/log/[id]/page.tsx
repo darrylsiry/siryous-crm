@@ -8,6 +8,7 @@ import { readReceipt, receiptLine } from "@/lib/receipts";
 import { isIsoDate, parseDueDate, todayLocal } from "@/lib/dates.mjs";
 import Markdown from "@/components/Markdown";
 import PendingButton from "@/components/PendingButton";
+import ConfirmButton from "@/components/ConfirmButton";
 import ActivityFeed from "@/components/ActivityFeed";
 import FeedRecap from "@/components/FeedRecap";
 import LogEntryTarget from "@/components/LogEntryTarget";
@@ -95,7 +96,7 @@ export default async function LogReviewPage({
         <ActivityFeed
           kind="log"
           id={draft.id}
-          title={`Log draft (${draft.source === "paste" ? "pasted notes" : draft.source})`}
+          title={`Log draft (${draft.source === "paste" ? "pasted notes" : sourceName(draft.source)})`}
           subtitle={draft.raw_text.slice(0, 90) + "…"}
           initialEvents={events}
           typicalSecs={typicalRunSeconds("log")}
@@ -153,9 +154,13 @@ export default async function LogReviewPage({
         </section>
         <form action={retryLog.bind(null, draft.id)} className="flex flex-wrap items-center gap-3">
           {nobody ? null : <PendingButton label="Try again" pendingLabel="Starting…" />}
-          <button formNoValidate formAction={discardLog.bind(null, draft.id)} className={secondary}>
-            Discard
-          </button>
+          <ConfirmButton
+            label="Discard…"
+            confirm={`Discard this draft and ${draft.source === "paste" ? "the notes you pasted" : "what it was made from"}? Copy it first if you might need it.`}
+            formAction={discardLog.bind(null, draft.id)}
+            formNoValidate
+            className={secondary}
+          />
         </form>
         {origin && !nobody ? (
           <form action={saveLogAsTyped} className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-white p-4 text-sm">
@@ -225,8 +230,8 @@ export default async function LogReviewPage({
       </header>
       {nothing ? (
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          Nothing is ticked (or every entry is for someone who isn&apos;t in your CRM), so nothing would be saved. Tick an entry or a
-          follow-up, or Discard the draft.
+          <b>Nothing was saved yet:</b> no entry or follow-up is ticked. Your edits are still below — pick who each entry is for, or tick a
+          follow-up.
         </p>
       ) : null}
 
@@ -387,9 +392,13 @@ export default async function LogReviewPage({
 
             <div className="flex items-center gap-3">
               <PendingButton label="Save log entries" pendingLabel="Saving…" pendingNote="" />
-              <button formNoValidate formAction={discardLog.bind(null, draft.id)} className={secondary}>
-                Discard
-              </button>
+              <ConfirmButton
+                label="Discard…"
+                confirm="Discard this draft? The AI's work and the text it was made from are deleted — nothing was saved to the CRM."
+                formAction={discardLog.bind(null, draft.id)}
+                formNoValidate
+                className={secondary}
+              />
             </div>
           </form>
 

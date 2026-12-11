@@ -3,7 +3,9 @@
  * due-this-week to-dos, undated ones and the older backlog folded away), who
  * is due a touch, deals (those needing attention first) with days since
  * contact, then what has come in (inbox drafts, news about contacts, replies
- * you're waiting on, recent activity). Quote of the day up top.
+ * you're waiting on, recent activity). Quote of the day up top, then the Ask
+ * bar (components/AskBar.tsx): a question to the local model, with or
+ * without a snapshot of the CRM.
  */
 import Link from "next/link";
 import { getDb, KINDS, STAGES } from "@/lib/db";
@@ -46,6 +48,7 @@ import { todoDetail, todoTitle } from "@/components/ActionList";
 import { inboxStateLabel } from "@/lib/stateWords";
 import OpenOnHash from "@/components/OpenOnHash";
 import KeepTypedForm from "@/components/KeepTypedForm";
+import AskBar from "@/components/AskBar";
 
 export const dynamic = "force-dynamic";
 
@@ -450,6 +453,31 @@ export default async function Dashboard() {
             ))}
           </p>
         </header>
+
+        {ai.provider === "claude" && !(ai.ollama.ok && ai.model.ok) ? (
+          // The Ask bar never uses Claude, so an owner who chose Claude isn't told to open an app they never installed.
+          <p className="text-xs text-stone-500">
+            ✦ The Ask bar is off: it uses only the AI on this Mac, so your CRM never leaves it, and you chose Claude in Settings. To use it, set up
+            Ollama —{" "}
+            <Link href="/settings#ai" className="font-medium text-indigo-700 hover:underline">
+              Settings → AI on this Mac →
+            </Link>
+          </p>
+        ) : (
+        <AskBar
+          model={ai.model.name}
+          ready={ai.ollama.ok && ai.model.ok}
+          notReady={
+            !ai.ollama.ok
+              ? "The AI on this Mac (Ollama) isn't running, so the Ask bar is off. Open Ollama, then reload this page."
+              : ai.model.isCloud
+                ? `${ai.model.name} runs on Ollama's servers, not on this Mac, so the Ask bar is off. Choose a model downloaded to this Mac in Settings.`
+                : !ai.model.ok
+                ? `The model ${ai.model.name} isn't downloaded, so the Ask bar is off. Download it, or choose another model.`
+                : null
+          }
+        />
+        )}
 
         <div className="grid gap-6 lg:grid-cols-3">
           {/* ─────────── Left: what I do and what I'm working ─────────── */}

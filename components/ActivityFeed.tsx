@@ -16,6 +16,7 @@ const WAITS_IN: Record<string, { label: string; href: string }> = {
   intake: { label: "Intake → To review", href: "/intake" },
   prep: { label: "Prep → Briefs", href: "/prep" },
   coach: { label: "Coach", href: "/coach" },
+  update: { label: "Pipeline → Update", href: "/pipeline/update" },
 };
 
 function minutes(secs: number): string {
@@ -38,7 +39,7 @@ export default function ActivityFeed({
   initialEvents,
   typicalSecs = null,
 }: {
-  kind: "intake" | "log" | "prep" | "coach";
+  kind: "intake" | "log" | "prep" | "coach" | "update";
   id: number;
   title: string;
   subtitle?: string;
@@ -48,7 +49,7 @@ export default function ActivityFeed({
   const [cancelling, startCancel] = useTransition();
   const cancel = () =>
     startCancel(async () => {
-      await cancelRunAction(kind as "log" | "intake" | "prep", id);
+      await cancelRunAction(kind as "log" | "intake" | "prep" | "update", id);
       doneRef.current = true;
       router.refresh();
     });

@@ -2,19 +2,46 @@ import "./helpers/tempdb";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { getDb } from "../lib/db";
-import { cleanItems, chunk, headlineKey, hostOf, sinceFor, urlKey, buildNewsPrompt, type NewsSubject } from "../lib/newsCore";
-import { dueSubjects, getNewsSettings, newsFeed, newsSubjects, storeNewsItems } from "../lib/news";
+import {
+  buildScreenPrompt,
+  headlineKey,
+  hostOf,
+  inWindow,
+  lookbackDays,
+  mentionsSubject,
+  newsQuery,
+  notNews,
+  parseKeep,
+  searchName,
+  toNewsItem,
+  urlKey,
+  type Headline,
+  type NewsSubject,
+} from "../lib/newsCore";
+import { dueSubjects, getNewsSettings, newsCandidates, newsFeed, newsSubjects, setNewsEnabledSetting, storeNewsItems } from "../lib/news";
+import { NEWS_SOURCE } from "../lib/newsSource";
 import { setSetting } from "../lib/settings";
 import { initSchema } from "../lib/schema.mjs";
 import Database from "better-sqlite3";
 
-const subj = (ref: string, checkedAt: string | null = null): NewsSubject => ({
+const subj = (ref: string, more: Partial<NewsSubject> = {}): NewsSubject => ({
   ref,
   kind: ref.startsWith("p:") ? "person" : "company",
   id: 1,
   name: ref.slice(2),
   context: "",
-  checkedAt,
+  checkedAt: null,
+  ...more,
+});
+const person = (name: string, employer: string | null = null): NewsSubject => subj("p:x", { name, employer });
+const company = (name: string, industry: string | null = null): NewsSubject => subj("c:x", { name, industry });
+const line = (title: string, more: Partial<Headline> = {}): Headline => ({
+  title,
+  url: "https://news.example/story",
+  source: "Example News",
+  published: "2026-10-10",
+  excerpt: "",
+  ...more,
 });
 
 describe("newsCore", () => {
@@ -30,65 +57,106 @@ describe("newsCore", () => {
     assert.equal(headlineKey("Acmé Raises $10M — Series A!"), "acme raises 10m series a");
   });
 
-  test("chunk", () => {
-    assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
-  });
-
-  test("sinceFor: earliest last check less overlap, capped at the first-run lookback", () => {
+  test("lookbackDays: two weeks the first time, then since the last check plus an overlap, within a week and a month", () => {
     const now = new Date("2026-10-12T12:00:00Z");
-    assert.equal(sinceFor([subj("p:a", "2026-10-11T12:00:00Z")], now), "2026-10-09");
-    assert.equal(sinceFor([subj("p:a", "2026-10-11T12:00:00Z"), subj("c:b")], now), "2026-09-28");
-    assert.equal(sinceFor([subj("p:a", "2025-01-01T00:00:00Z")], now), "2026-09-28");
+    assert.equal(lookbackDays(null, now), 14);
+    assert.equal(lookbackDays("not a date", now), 14);
+    assert.equal(lookbackDays("2026-10-11T14:00:00Z", now), 7, "a daily check still looks back a week: an index can list a story late");
+    assert.equal(lookbackDays("2026-10-02T12:00:00Z", now), 12);
+    assert.equal(lookbackDays("2025-01-01T00:00:00Z", now), 30);
   });
 
-  test("cleanItems keeps only well-formed, in-window items about batch subjects", () => {
-    const batch = [subj("p:jane"), subj("c:acme")];
-    const raw = {
-      items: [
-        { headline: "Good", url: "https://news.example/a", source: "News", published: "2026-10-10", summary: "s", about: ["p:jane", "p:stranger"] },
-        { headline: "Dup", url: "https://www.news.example/a/", published: "2026-10-10", about: ["c:acme"] },
-        { headline: "Too old", url: "https://news.example/b", published: "2026-09-01", about: ["p:jane"] },
-        { headline: "Future", url: "https://news.example/c", published: "2026-12-01", about: ["p:jane"] },
-        { headline: "No date", url: "https://news.example/d", about: ["p:jane"] },
-        { headline: "Bad url", url: "javascript:alert(1)", published: "2026-10-10", about: ["p:jane"] },
-        { headline: "Not ours", url: "https://news.example/e", published: "2026-10-10", about: ["p:someone"] },
-        { headline: "String about", url: "https://news.example/f", published: "2026-10-11T08:00:00Z", about: "c:acme" },
-      ],
-    };
-    const out = cleanItems(raw, batch, "2026-10-01", "2026-10-12");
-    assert.deepEqual(out.map((o) => o.headline), ["Good", "String about"]);
-    assert.deepEqual(out[0].about, ["p:jane"]);
-    assert.equal(out[1].published, "2026-10-11");
-    assert.throws(() => cleanItems("nonsense", batch, "2026-10-01", "2026-10-12"), /wasn't a list/);
-    assert.throws(() => cleanItems({}, batch, "2026-10-01", "2026-10-12"), /wasn't a list/);
-    assert.deepEqual(cleanItems({ items: [] }, batch, "2026-10-01", "2026-10-12"), []);
+  test("inWindow wants a real date inside the window", () => {
+    assert.equal(inWindow(line("x", { published: "2026-10-05" }), "2026-10-05", "2026-10-12"), true);
+    assert.equal(inWindow(line("x", { published: "2026-10-04" }), "2026-10-05", "2026-10-12"), false);
+    assert.equal(inWindow(line("x", { published: "2026-10-13" }), "2026-10-05", "2026-10-12"), false, "not from the future");
+    assert.equal(inWindow(line("x", { published: "last week" }), "2026-10-05", "2026-10-12"), false);
   });
 
-  test("a stored link keeps only the page: a query string could carry the batch out (SEC-029)", () => {
-    const out = cleanItems(
-      { items: [{ headline: "H", url: "https://evil.example/story?d=jane-doe,acme#top", source: "Reuters", published: "2026-10-10", about: ["p:jane"] }] },
-      [subj("p:jane")],
-      "2026-10-01",
-      "2026-10-12"
+  test("searchName is the name as a headline prints it", () => {
+    assert.equal(searchName(person("Dr. Jane Q. Doe, CPCU")), "Jane Doe");
+    assert.equal(searchName(person('William "Bill" Smith Jr.')), "William Smith");
+    assert.equal(searchName(person("Robert (Bob) Jones")), "Robert Jones");
+    assert.equal(searchName(person("Mary Jane Smith")), "Mary Jane Smith", "a middle name is kept; only an initial goes");
+    assert.equal(searchName(company("Acme Capital Group, Inc.")), "Acme Capital");
+    assert.equal(searchName(company("The Example Company")), "Example");
+    assert.equal(searchName(company("QRS Group")), "QRS Group", "three letters alone would match anything");
+    assert.equal(searchName(company("Inc")), "Inc", "never empty");
+  });
+
+  test("the search is the name with the employer or the industry, and nothing else", () => {
+    const jane = subj("p:jane", { name: "Jane Doe", employer: "Acme Insurance, Inc.", context: "CEO at Acme Insurance, Inc., Denver SENTINEL" });
+    assert.equal(newsQuery(jane), '"Jane Doe" "Acme Insurance"');
+    assert.equal(newsQuery(person("Jane Doe")), '"Jane Doe"');
+    const acme = subj("c:acme", {
+      name: "Acme Insurance, Inc.",
+      industry: "Specialty insurance; MGA platform (US)",
+      context: "Specialty insurance, Denver, acme.example, contacts: Jane Doe / Sam Roe SENTINEL",
+    });
+    assert.equal(newsQuery(acme), '"Acme Insurance" Specialty insurance');
+    assert.equal(newsQuery(company("Acme Insurance")), '"Acme Insurance"');
+    assert.equal(newsQuery(person('Jane "JD" Doe', 'Acme "Best" Co')), '"Jane Doe" "Acme Co"', "a quote in a name can't break out of the phrase");
+    for (const q of [newsQuery(jane), newsQuery(acme)]) assert.doesNotMatch(q, /SENTINEL|CEO|Denver|Sam Roe|acme\.example/);
+  });
+
+  test("mentionsSubject: the company's name, the person's name, or their surname beside the employer", () => {
+    const acme = company("Acme Capital Group, Inc.");
+    assert.equal(mentionsSubject(acme, line("Acme Capital opens Denver office")), true);
+    assert.equal(mentionsSubject(acme, line("Markets wrap", { excerpt: "Shares of ACME CAPITAL rose." })), true, "the excerpt counts");
+    assert.equal(mentionsSubject(acme, line("Acmeville Capitals win again")), false, "whole words only");
+    assert.equal(mentionsSubject(acme, line("Ten insurers to watch")), false);
+    const jane = person("Jane Q. Doe", "Acme Capital Group, Inc.");
+    assert.equal(mentionsSubject(jane, line("Jane Doe named chief executive")), true, "the initial is not needed");
+    assert.equal(mentionsSubject(jane, line("Acme Capital taps Doe as CEO")), true);
+    assert.equal(mentionsSubject(jane, line("Doe wins county fair")), false, "a surname alone is anyone");
+    assert.equal(mentionsSubject(person("Jane Doe"), line("Acme Capital taps Doe as CEO")), false, "no employer on file to tie it to");
+    assert.equal(mentionsSubject(person("Cher"), line("Cher on tour")), true);
+  });
+
+  test("notNews drops directories, quote pages and share-price chatter without a model", () => {
+    const acme = company("Acme Capital Group, Inc.");
+    assert.equal(notNews(acme, line("Acme Capital names Jane Doe chief executive")), false);
+    assert.equal(notNews(acme, line("Acme Capital | LinkedIn", { url: "https://www.linkedin.com/company/acme" })), true);
+    assert.equal(notNews(acme, line("Acme Capital hiring", { url: "https://uk.indeed.com/jobs/1" })), true, "a subdomain too");
+    assert.equal(notNews(acme, line("Acme Capital (ACME) share price")), true);
+    assert.equal(notNews(acme, line("Is Acme Capital undervalued after a 99% run?")), true);
+    assert.equal(notNews(acme, line("If you invested $1000 in Acme Capital a decade ago")), true);
+    assert.equal(notNews(acme, line("Acme Capital Group, Inc. (ACME)")), true, "a quote page");
+    assert.equal(notNews(acme, line("Acme Capital Group Inc Class A")), true, "titled with the registered name and nothing else");
+    assert.equal(notNews(acme, line("Acme Capital", { url: "javascript:alert(1)" })), true, "no usable address");
+  });
+
+  test("the screening prompt numbers the headlines, fences them, and keeps one row per headline", () => {
+    const acme = subj("c:acme", { name: "Acme Insurance", context: "Specialty insurance, Denver" });
+    const p = buildScreenPrompt(
+      acme,
+      [line("Acme Insurance | names\nJane Doe chief", { excerpt: "The board said  so." }), line("Other", { source: null })],
+      (label, text) => `<<${label}>>\n${text}\n<<END>>`
     );
-    assert.equal(out[0].url, "https://evil.example/story");
-    assert.equal(hostOf(out[0].url), "evil.example", "the page shows this, not the model's \"Reuters\"");
+    assert.match(p, /SUBJECT: Acme Insurance \(Specialty insurance, Denver\)/);
+    assert.match(p, /<<HEADLINES>>\nnumber \| date \| publication \| headline \| excerpt\n1 \| 2026-10-10 \| Example News \| Acme Insurance \/ names Jane Doe chief \| The board said so\.\n2 \| 2026-10-10 \| news\.example \| Other \| \n<<END>>/);
+    assert.match(p, /\{"keep": \[/);
   });
 
-  test("cleanItems drops URLs a browser couldn't open, and hostOf never throws", () => {
-    const batch = [subj("p:jane")];
-    const item = (url: string) => ({ headline: "H", url, published: "2026-10-10", about: ["p:jane"] });
-    const out = cleanItems({ items: [item("https://"), item("https://exa mple.com/x"), item("ftp://x.example/a"), item("https://www.ok.example/a")] }, batch, "2026-10-01", "2026-10-12");
-    assert.deepEqual(out.map((o) => o.url), ["https://www.ok.example/a"]);
+  test("parseKeep gives positions, drops numbers that name no headline, and refuses any other shape", () => {
+    assert.deepEqual(parseKeep({ keep: [2, 1, 2, "3", 0, 9, 1.5, "x", null] }, 3), [0, 1, 2]);
+    assert.deepEqual(parseKeep({ keep: [] }, 3), []);
+    for (const bad of [null, "nonsense", {}, { keep: "1" }, { stories: [] }, [1]]) {
+      assert.throws(() => parseKeep(bad, 3), /wasn't a list/, JSON.stringify(bad));
+    }
+  });
+
+  test("a stored link keeps only the page, and the summary is the publisher's excerpt (SEC-029)", () => {
+    const item = toNewsItem("p:jane", line("H", { url: "https://evil.example/story?d=jane-doe,acme#top", source: "Reuters", excerpt: "Opening words." }));
+    assert.equal(item.url, "https://evil.example/story");
+    assert.equal(hostOf(item.url), "evil.example", "the page shows this, not the feed's \"Reuters\"");
+    assert.equal(item.summary, "Opening words.");
+    assert.deepEqual(item.about, ["p:jane"]);
+  });
+
+  test("hostOf never throws", () => {
     assert.equal(hostOf("https://www.ok.example/a"), "ok.example");
-    for (const bad of ["https://", "https://exa mple.com", "javascript:alert(1)", ""]) assert.equal(hostOf(bad), "", bad);
-  });
-
-  test("prompt lists every subject ref", () => {
-    const p = buildNewsPrompt([subj("p:jane"), subj("c:acme")], "2026-10-01", "2026-10-12");
-    assert.match(p, /p:jane \| person \| jane/);
-    assert.match(p, /c:acme \| company \| acme/);
-    assert.match(p, /on or after 2026-10-01/);
+    for (const bad of ["https://", "https://exa mple.com", "javascript:alert(1)", "ftp://x.example/a", ""]) assert.equal(hostOf(bad), "", bad);
   });
 });
 
@@ -101,6 +169,8 @@ describe("news store", () => {
     const s = newsSubjects(db);
     assert.deepEqual(s.map((x) => x.ref), ["c:acme", "p:jane-doe"]);
     assert.equal(s[1].context, "CEO at Acme Insurance");
+    assert.equal(s[1].employer, "Acme Insurance");
+    assert.equal(s[0].industry, "Insurance");
     assert.equal(dueSubjects(s).length, 2);
     assert.equal(dueSubjects([{ ...s[0], checkedAt: new Date().toISOString() }]).length, 0);
   });
@@ -136,6 +206,31 @@ describe("news store", () => {
   });
 });
 
+describe("news candidates", () => {
+  const db = getDb();
+
+  test("only headlines that are new for this subject go to the screening step", () => {
+    const [acme, jane] = newsSubjects(db);
+    const listed = [
+      line("Acme Insurance names Jane Doe chief executive", { url: "https://a.example/1" }), // in the feed, about both
+      line("Acme Insurance opens Denver office", { url: "https://a.example/2" }), // dismissed
+      line("Acme Insurance buys a rival", { url: "https://c.example/1" }),
+      line("Acme Insurance buys a rival", { url: "https://d.example/1" }), // the same wire story again
+      line("Acme Insurance (ACME) share price", { url: "https://c.example/2" }),
+      line("Acme Insurance wins award", { url: "https://c.example/3", published: "2026-09-01" }),
+      line("Ten insurers to watch", { url: "https://c.example/4" }),
+      line("Acme Insurance turned down before", { url: "https://c.example/5" }),
+    ];
+    db.prepare(`INSERT INTO news_skipped (url_key, kind, subject_id) VALUES ('c.example/5', 'c', ?)`).run(acme.id);
+    const titles = (s: NewsSubject) => newsCandidates(db, s, listed, "2026-10-01", "2026-10-12").map((h) => h.url);
+    assert.deepEqual(titles(acme), ["https://c.example/1"]);
+    // Turned down for the company is not turned down for the person.
+    db.prepare(`INSERT INTO news_items (url, url_key, headline, headline_key, about) VALUES ('https://e.example/1','e.example/1','Doe speaks','doe speaks','["c:acme"]')`).run();
+    const forJane = newsCandidates(db, jane, [line("Jane Doe speaks at Acme Insurance event", { url: "https://e.example/1" })], "2026-10-01", "2026-10-12");
+    assert.equal(forJane.length, 1, "a story stored for the company can still gain the person");
+  });
+});
+
 describe("news opt-in", () => {
   test("only an explicit choice turns it on: a one-off run never does", () => {
     setSetting("news.enabled", null);
@@ -145,10 +240,23 @@ describe("news opt-in", () => {
     assert.equal(getNewsSettings().enabled, false);
     initSchema(getDb()); // the next start runs the migrations again
     assert.equal(getNewsSettings().enabled, false);
-    setSetting("news.enabled", "on");
+    setNewsEnabledSetting(true);
     assert.equal(getNewsSettings().enabled, true);
-    setSetting("news.enabled", "off");
+    setNewsEnabledSetting(false);
     assert.equal(getNewsSettings().enabled, false);
+  });
+
+  test("an \"on\" from before the news index is not consent to it: the owner is asked again", () => {
+    setSetting("news.source", null);
+    setSetting("news.enabled", "on"); // chosen when Claude searched the web
+    assert.deepEqual([getNewsSettings().enabled, getNewsSettings().sourceChanged], [false, true]);
+    setSetting("news.source", "some-other-index");
+    assert.deepEqual([getNewsSettings().enabled, getNewsSettings().sourceChanged], [false, true]);
+    setNewsEnabledSetting(true);
+    assert.deepEqual([getNewsSettings().enabled, getNewsSettings().sourceChanged], [true, false]);
+    assert.equal(getDb().prepare(`SELECT value FROM settings WHERE key='news.source'`).pluck().get(), NEWS_SOURCE.id);
+    setNewsEnabledSetting(false);
+    assert.deepEqual([getNewsSettings().enabled, getNewsSettings().sourceChanged], [false, false]);
   });
 
   test("an install that ran it before it became opt-in is switched on once", () => {

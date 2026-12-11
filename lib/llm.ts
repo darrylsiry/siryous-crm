@@ -29,26 +29,67 @@ export interface OllamaModel {
   quantization: string | null;
   family: string | null;
   modified_at: string | null;
+  /** What Ollama says it can do ("completion", "embedding", …); absent from older versions. */
+  capabilities?: string[];
 }
 
-/** List the models Ollama has pulled. Throws if Ollama is unreachable. */
-export async function listLocalModels(url = getAiSettings().ollamaUrl): Promise<OllamaModel[]> {
+/** Can this model write an answer? Embedding-only models (they turn text into search vectors) can't. */
+export function canWrite(m: Pick<OllamaModel, "capabilities">): boolean {
+  const caps = m.capabilities;
+  return !caps?.length || !caps.includes("embedding") || caps.includes("completion");
+}
+
+/**
+ * Ollama also lists "cloud" models, which run on Ollama's own servers (ollama.com) and
+ * would take the whole prompt — contacts and notes — off this Mac. Their entries carry
+ * a remote host, and Ollama names them with a tag ending in "cloud" ("glm-5.2:cloud",
+ * "gpt-oss:120b-cloud"). The name alone is enough to refuse one before asking Ollama.
+ */
+export function looksLikeCloudModel(name: string): boolean {
+  return /[:-]cloud$/i.test(name.trim());
+}
+
+type TagsEntry = {
+  name: string;
+  size?: number;
+  modified_at?: string;
+  remote_host?: string;
+  remote_model?: string;
+  capabilities?: string[];
+  details?: { parameter_size?: string; quantization_level?: string; family?: string };
+};
+
+/** Ollama's list, split into models on this Mac and the names of the ones that run on Ollama's servers. Throws if Ollama is unreachable. */
+export async function listOllamaModels(url = getAiSettings().ollamaUrl): Promise<{ local: OllamaModel[]; cloud: string[] }> {
   // redirect: "error" — the guarded address is the one called, never one it points elsewhere.
   const res = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(3000), redirect: "error" });
   if (!res.ok) throw new Error(`Ollama answered ${res.status} at ${url}`);
-  const body = (await res.json()) as {
-    models?: { name: string; size?: number; modified_at?: string; details?: { parameter_size?: string; quantization_level?: string; family?: string } }[];
+  const body = (await res.json()) as { models?: TagsEntry[] };
+  const entries = (body.models ?? []).filter((m) => typeof m?.name === "string");
+  const isCloud = (m: TagsEntry) => Boolean(m.remote_host || m.remote_model) || looksLikeCloudModel(m.name);
+  return {
+    local: entries
+      .filter((m) => !isCloud(m))
+      .map((m) => ({
+        name: m.name,
+        size: m.size ?? 0,
+        parameter_size: m.details?.parameter_size ?? null,
+        quantization: m.details?.quantization_level ?? null,
+        family: m.details?.family ?? null,
+        modified_at: m.modified_at ?? null,
+        ...(Array.isArray(m.capabilities) ? { capabilities: m.capabilities.map(String) } : {}),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    cloud: entries
+      .filter(isCloud)
+      .map((m) => m.name)
+      .sort((a, b) => a.localeCompare(b)),
   };
-  return (body.models ?? [])
-    .map((m) => ({
-      name: m.name,
-      size: m.size ?? 0,
-      parameter_size: m.details?.parameter_size ?? null,
-      quantization: m.details?.quantization_level ?? null,
-      family: m.details?.family ?? null,
-      modified_at: m.modified_at ?? null,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The models Ollama has downloaded to this Mac (never its cloud models). Throws if Ollama is unreachable. */
+export async function listLocalModels(url = getAiSettings().ollamaUrl): Promise<OllamaModel[]> {
+  return (await listOllamaModels(url)).local;
 }
 
 /** Why the local model can't run: Ollama itself is down, or the model isn't downloaded. */
@@ -90,13 +131,19 @@ export function modelListed(names: string[], model: string): boolean {
   return names.includes(wanted) || names.includes(model);
 }
 
+/** The plain-words message for a model that runs on Ollama's servers rather than this Mac. */
+export function cloudModelMessage(model: string): string {
+  return `The AI model ${model} runs on Ollama's servers, not on this Mac, so this CRM doesn't use it — your contacts and notes would leave this Mac. Choose a model downloaded to this Mac in Settings.`;
+}
+
 /** The plain-words message for a model that Ollama hasn't downloaded. */
 export function modelNotPulledMessage(model: string): string {
   return `The AI model ${model} hasn't been downloaded yet — run \`ollama pull ${model}\` in Terminal, or choose a downloaded model in Settings.`;
 }
 
 /**
- * Cheap health check: is Ollama up, and is the configured model pulled?
+ * Cheap health check: is Ollama up, and is the configured model pulled to this Mac
+ * (not one of Ollama's cloud models)?
  * Resolves with a human-readable reason on failure instead of throwing.
  */
 export async function localAvailable(
@@ -104,12 +151,16 @@ export async function localAvailable(
 ): Promise<{ ok: true } | { ok: false; reason: string; kind: LocalUnavailableKind }> {
   const { ollamaUrl, model: defaultModel } = getAiSettings();
   const model = modelOverride || defaultModel;
-  let names: string[];
+  // A cloud model is refused by name before Ollama is asked anything.
+  if (looksLikeCloudModel(model)) return { ok: false, kind: "model", reason: cloudModelMessage(model) };
+  let listed: { local: OllamaModel[]; cloud: string[] };
   try {
-    names = (await listLocalModels(ollamaUrl)).map((m) => m.name);
+    listed = await listOllamaModels(ollamaUrl);
   } catch (err) {
     return { ok: false, kind: "down", reason: describeFetchError(err, ollamaUrl) };
   }
+  if (modelListed(listed.cloud, model)) return { ok: false, kind: "model", reason: cloudModelMessage(model) };
+  const names = listed.local.map((m) => m.name);
   if (!modelListed(names, model)) {
     return { ok: false, kind: "model", reason: modelNotPulledMessage(model) };
   }
@@ -166,18 +217,27 @@ export class RunCancelled extends Error {
   }
 }
 
-export function runLocalStream(
-  prompt: string,
-  opts: {
-    json?: boolean;
-    timeoutMs?: number;
-    onEvent?: (e: ProgressEvent) => void;
-    model?: string;
-    stillWanted?: () => boolean;
-    /** Aborted when the owner cancels the run (lib/progress.ts cancelRun). */
-    signal?: AbortSignal;
-  } = {}
-): Promise<string> {
+/** One turn of a conversation sent to the local model (the Dashboard's Ask bar). */
+export interface ChatTurn {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface LocalRunOptions {
+  json?: boolean;
+  timeoutMs?: number;
+  onEvent?: (e: ProgressEvent) => void;
+  model?: string;
+  stillWanted?: () => boolean;
+  /** Aborted when the owner cancels the run (lib/progress.ts cancelRun). */
+  signal?: AbortSignal;
+  /** A whole conversation to send instead of the single prompt (the prompt is then unused). */
+  messages?: ChatTurn[];
+  /** Each piece of the answer as it arrives ("thinking" for a thinking model's reasoning). */
+  onToken?: (text: string, kind: "content" | "thinking") => void;
+}
+
+export function runLocalStream(prompt: string, opts: LocalRunOptions = {}): Promise<string> {
   const onEvent = opts.onEvent ?? (() => {});
   const ahead = local.inQueue;
   local.inQueue++;
@@ -204,22 +264,18 @@ export function runLocalStream(
 
 async function runLocalStreamNow(
   prompt: string,
-  {
-    json = false,
-    timeoutMs = 420_000,
-    onEvent = () => {},
-    model: modelOverride,
-    signal,
-  }: { json?: boolean; timeoutMs?: number; onEvent?: (e: ProgressEvent) => void; model?: string; signal?: AbortSignal } = {}
+  { json = false, timeoutMs = 420_000, onEvent = () => {}, model: modelOverride, signal, messages, onToken }: LocalRunOptions = {}
 ): Promise<string> {
   // A feature may run on a different model than the default (Settings → Coach).
   const LOCAL = { ...getAiSettings(), model: modelOverride || getAiSettings().model };
   const health = await localAvailable(LOCAL.model);
   if (!health.ok) throw new LocalUnavailable(health.reason, health.kind);
 
+  const turns: ChatTurn[] = messages?.length ? messages : [{ role: "user", content: prompt }];
+  const promptChars = turns.reduce((n, t) => n + t.content.length, 0);
   // Ollama silently drops the middle of a prompt that exceeds num_ctx, so
   // refuse up front (rough estimate: ~4 chars per token, 1k reserved for output).
-  const estTokens = Math.round(prompt.length / 4);
+  const estTokens = Math.round(promptChars / 4);
   if (estTokens > LOCAL.numCtx - 1024) {
     throw new Error(tooMuchTextMessage(estTokens, LOCAL.numCtx));
   }
@@ -227,7 +283,7 @@ async function runLocalStreamNow(
   const started = Date.now();
   onEvent({
     t: "info",
-    label: `Local model ${LOCAL.model} — reading your input (${Math.round(prompt.length / 4).toLocaleString()} tokens approx.)`,
+    label: `Local model ${LOCAL.model} — reading your input (${estTokens.toLocaleString()} tokens approx.)`,
     ts: started,
     route: "local",
   });
@@ -253,7 +309,7 @@ async function runLocalStreamNow(
         // the context window and confuses JSON mode on some models).
         ...(json ? { format: "json", think: false } : {}),
         options: { num_ctx: LOCAL.numCtx, temperature: LOCAL.temperature },
-        messages: [{ role: "user", content: prompt }],
+        messages: turns,
       }),
     });
   } catch (err) {
@@ -294,6 +350,7 @@ async function runLocalStreamNow(
     if (chunk.error) throw new Error(`The AI on this Mac stopped with an error: ${chunk.error}`);
     if (chunk.message?.thinking) {
       thinking += chunk.message.thinking;
+      onToken?.(chunk.message.thinking, "thinking");
       if (!sawThink || Date.now() - lastWriteEvent > 4000) {
         onEvent({ t: "think", label: trunc(thinking.trim().slice(-280), 280), ts: Date.now() });
         lastWriteEvent = Date.now();
@@ -302,6 +359,7 @@ async function runLocalStreamNow(
     }
     if (chunk.message?.content) {
       content += chunk.message.content;
+      onToken?.(chunk.message.content, "content");
       if (!sawWrite || Date.now() - lastWriteEvent > 4000) {
         onEvent({
           t: "write",

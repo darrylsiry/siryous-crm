@@ -17,6 +17,7 @@ import { claudeAvailable } from "@/lib/ai";
 import { slugify } from "@/lib/slug";
 import Markdown from "@/components/Markdown";
 import PendingButton from "@/components/PendingButton";
+import ConfirmButton from "@/components/ConfirmButton";
 import ActivityFeed from "@/components/ActivityFeed";
 import FeedRecap from "@/components/FeedRecap";
 import SearchSelect from "@/components/SearchSelect";
@@ -95,9 +96,13 @@ export default async function IntakeReviewPage({
             </label>
           ) : null}
           <PendingButton label="Try again" pendingLabel="Starting…" />
-          <button formNoValidate formAction={discardIntake.bind(null, draft.id)} className="rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-100">
-            Discard
-          </button>
+          <ConfirmButton
+            label="Discard…"
+            confirm="Discard this draft and the text you pasted? Copy it first if you might need it."
+            formAction={discardIntake.bind(null, draft.id)}
+            formNoValidate
+            className="rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-100"
+          />
         </form>
       </div>
     );
@@ -333,9 +338,13 @@ export default async function IntakeReviewPage({
 
         <div className="flex items-center gap-3">
           <PendingButton label="Create profile" pendingLabel="Saving…" pendingNote="" />
-          <button formNoValidate formAction={discardIntake.bind(null, draft.id)} className="rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-100">
-            Discard
-          </button>
+          <ConfirmButton
+            label="Discard…"
+            confirm="Discard this draft? The AI's work and the text it was made from are deleted — nothing was saved to the CRM."
+            formAction={discardIntake.bind(null, draft.id)}
+            formNoValidate
+            className="rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-100"
+          />
         </div>
       </form>
 

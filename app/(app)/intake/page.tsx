@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ConfirmButton from "@/components/ConfirmButton";
 import { getDb } from "@/lib/db";
 import { analyzeIntake } from "@/lib/intake";
 import { getAiStatus } from "@/lib/aiStatus";
@@ -123,7 +124,11 @@ export default async function IntakePage({ searchParams }: { searchParams: Promi
                     See why
                   </Link>
                   <form action={discardIntake.bind(null, d.id)}>
-                    <button className="rounded-md px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100">Dismiss</button>
+                    <ConfirmButton
+                      label="Dismiss…"
+                      confirm="Dismiss this failed draft and the text you pasted? Open it with See why to copy the text first if you might need it."
+                      className="rounded-md px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 disabled:opacity-60"
+                    />
                   </form>
                 </span>
               </li>
@@ -132,7 +137,7 @@ export default async function IntakePage({ searchParams }: { searchParams: Promi
         </section>
       )}
 
-      <AiWhereLine extra={hasClaude ? " unless you tick the web box above" : ""} />
+      <AiWhereLine extra={hasClaude ? ", except their name, role, employer and location while the web box above is ticked (it is by default)" : ""} />
       <p className="text-xs text-stone-500">
         You can also add people by hand on the <Link href="/people" className="underline">People</Link> and{" "}
         <Link href="/companies" className="underline">Companies</Link> pages.

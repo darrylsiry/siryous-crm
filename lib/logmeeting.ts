@@ -9,6 +9,7 @@ import { discardDraft, draftFromInbox, insertIntakeDraft, insertLogDraft, proces
 import { isIsoDate, parseDueDate, todayLocal } from "./dates.mjs";
 import { bumpLastTouch, markActionDone, profilePath } from "./rules.mjs";
 import { inboxMessageFor, type Receipt } from "./receipts";
+import type { LogAnalysis } from "./ai";
 
 export async function analyzeLog(formData: FormData) {
   const notes = String(formData.get("raw_text") ?? "").trim();
@@ -160,6 +161,65 @@ export async function confirmLog(formData: FormData) {
   redirect(target);
 }
 
+/**
+ * Put the review form's edits into the draft (date, channel, each entry's target, text and next
+ * step, each follow-up), so the review page re-renders with them after a save that saved nothing.
+ * React resets a form after its action, and the page fills it from the draft. Ticks aren't kept.
+ */
+function saveLogEdits(db: ReturnType<typeof getDb>, draftId: number, formData: FormData) {
+  const row = db.prepare(`SELECT result_json, meeting_date, meeting_channel FROM log_drafts WHERE id=?`).get(draftId) as
+    | { result_json: string | null; meeting_date: string | null; meeting_channel: string | null }
+    | undefined;
+  if (!row?.result_json) return;
+  let a: LogAnalysis;
+  try {
+    a = JSON.parse(row.result_json) as LogAnalysis;
+  } catch {
+    return;
+  }
+  // A field's value as typed, or undefined when the form didn't have it.
+  const typed = (key: string) => (formData.has(key) ? String(formData.get(key) ?? "").trim() : undefined);
+  const date = typed("date");
+  const channel = typed("channel");
+  // The page shows the Prep form's date and channel first, else the AI's: change whichever it shows.
+  let meetingDate = row.meeting_date;
+  let meetingChannel = row.meeting_channel;
+  const meeting = { ...a.meeting };
+  if (date && isIsoDate(date)) {
+    if (meetingDate) meetingDate = date;
+    else meeting.date = date;
+  }
+  if (channel !== undefined) {
+    if (meetingChannel != null) meetingChannel = channel || null;
+    else meeting.channel = channel || null;
+  }
+  const entries = (a.entries ?? []).map((e, i) => ({
+    ...e,
+    person_slug: typed(`entry_slug_${i}`) || e.person_slug,
+    summary_md: typed(`entry_summary_${i}`) ?? e.summary_md,
+    next_action: typed(`entry_next_${i}`) ?? e.next_action,
+  }));
+  const suggested = (a.suggested_actions ?? []).map((s, i) => {
+    // The date box starts on the AI's date read as a date; keep the AI's words unless it was changed.
+    const shown = s.due ? (isIsoDate(s.due) ? s.due : parseDueDate(s.due)) : null;
+    const due = typed(`action_due_${i}`);
+    const bucket = typed(`action_bucket_${i}`);
+    return {
+      ...s,
+      title: typed(`action_title_${i}`) || s.title,
+      person_slug: typed(`action_slug_${i}`) ?? s.person_slug,
+      due: due === undefined || due === (shown ?? "") ? s.due : due || null,
+      bucket: bucket && Object.hasOwn(PICKABLE_BUCKETS, bucket) ? bucket : s.bucket,
+    };
+  });
+  db.prepare(`UPDATE log_drafts SET result_json=?, meeting_date=?, meeting_channel=? WHERE id=?`).run(
+    JSON.stringify({ ...a, meeting, entries, suggested_actions: suggested }),
+    meetingDate,
+    meetingChannel,
+    draftId
+  );
+}
+
 /** The confirmation's writes, run inside one transaction. Returns where to go next, or null when nothing was done. */
 function writeLog(db: ReturnType<typeof getDb>, draftId: number, formData: FormData): string | null {
   const date = String(formData.get("date") ?? "").trim();
@@ -258,7 +318,9 @@ function writeLog(db: ReturnType<typeof getDb>, draftId: number, formData: FormD
   }
 
   if (!receipt.saved.length && !receipt.closed && !receipt.added) {
-    // Nothing ticked: say so on the review page rather than marking the draft done with nothing saved.
+    // Nothing ticked: say so on the review page rather than marking the draft done with nothing saved,
+    // and keep what the reviewer changed, so the page shows their text and not the AI's again.
+    saveLogEdits(db, draftId, formData);
     return `/log/${draftId}?nothing=1`;
   }
   db.prepare(`UPDATE log_drafts SET status='confirmed', receipt=? WHERE id=?`).run(JSON.stringify(receipt), draftId);

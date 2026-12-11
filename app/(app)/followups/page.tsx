@@ -4,6 +4,7 @@ import { VOCAB } from "@/lib/db";
 import { cadenceLine } from "@/lib/vocab.mjs";
 import StatusBadge from "@/components/StatusBadge";
 import QuickLog from "@/components/QuickLog";
+import KeepWarmButton from "@/components/KeepWarmButton";
 import { shortDate, todayLocal } from "@/lib/dates.mjs";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +51,10 @@ export default function FollowUpsPage() {
   const uncadenced = all.filter((r) => r.cadence_days == null);
   const today = todayLocal();
   const overdue = rows.filter((r) => r.days_over != null && r.days_over > 0);
-  const empty = "Nobody to keep warm yet — people show up here once they exist on the People page; set a cadence in each profile's snapshot.";
+  // One phrase everywhere for where a cadence is set.
+  const empty = uncadenced.length
+    ? "Nobody is kept warm yet — click ＋ Keep warm beside someone below, or set a cadence with ✎ Edit on their profile."
+    : "Nobody to keep warm yet — add people on the People page, then set a cadence with ✎ Edit on their profile.";
 
   return (
     <div className="space-y-6">
@@ -59,7 +63,7 @@ export default function FollowUpsPage() {
         <p className="mt-1 text-sm text-stone-500">
           Who should you talk to? Everyone scored against their follow-up cadence —{" "}
           <span className="font-medium text-red-700">{overdue.length} due for a touch</span>.
-          Set cadence per person in their snapshot. <b className="font-medium">Log touch</b> records a call or meeting without leaving this page.
+          To add someone, set a cadence with ✎ Edit on their profile. <b className="font-medium">Log touch</b> records a call or meeting without leaving this page.
         </p>
       </header>
 
@@ -126,6 +130,7 @@ export default function FollowUpsPage() {
                   <Link href={`/people/${r.slug}`} className="font-semibold text-stone-900 hover:text-indigo-700">
                     {r.name}
                   </Link>
+                  {r.status_note ? <div className="max-w-52 text-xs text-stone-600 line-clamp-2">{r.status_note}</div> : null}
                   <div className="text-xs text-stone-500">
                     {r.company_name ?? ""}
                     {r.tags
@@ -173,20 +178,24 @@ export default function FollowUpsPage() {
           <summary className="cursor-pointer select-none text-sm font-medium text-stone-600">
             {uncadenced.length} {uncadenced.length === 1 ? "person has" : "people have"} no cadence, so {uncadenced.length === 1 ? "isn't" : "aren't"} kept warm
           </summary>
-          <p className="mt-2 text-xs text-stone-500">Give someone a cadence from their profile&apos;s ✎ Edit to add them above.</p>
-          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          <p className="mt-2 text-xs text-stone-500">
+            Click <b className="font-medium">＋ Keep warm</b> to start tracking someone at their status&apos;s usual pace. Fine-tune the days
+            with ✎ Edit on their profile.
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
             {uncadenced.map((r) => (
-              <li key={r.id}>
+              <li key={r.id} className="flex items-center gap-1.5">
                 <Link href={`/people/${r.slug}`} className="text-stone-700 hover:text-indigo-700">
                   {r.name}
                 </Link>
+                <KeepWarmButton personId={r.id} name={r.name} />
               </li>
             ))}
           </ul>
         </details>
       ) : null}
       <p className="text-xs text-stone-500">
-        Cadence defaults were set by status ({cadenceLine(VOCAB)}) — tune per person from their profile.
+        Default cadences by status: {cadenceLine(VOCAB)}. To change one person&apos;s, set a cadence with ✎ Edit on their profile.
         Logging an interaction resets the clock.
       </p>
     </div>

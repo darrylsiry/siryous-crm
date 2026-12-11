@@ -20,6 +20,8 @@ function signalFor(kind: ProgressKind, id: number): AbortSignal {
 
 /** The message a cancelled draft keeps, so its page offers Try again with the text intact. */
 export const CANCELLED = "You cancelled this run. Your text is kept: try again, or discard it.";
+/** The same for a Pipeline update, which has no text of the owner's and a Delete button, not Discard. */
+export const CANCELLED_UPDATE = "You cancelled this update. Try again, or delete it.";
 
 /**
  * Cancel a running draft or brief: mark it failed (with CANCELLED, so the
@@ -28,7 +30,7 @@ export const CANCELLED = "You cancelled this run. Your text is kept: try again, 
  */
 export function cancelRun(kind: Exclude<ProgressKind, "coach">, id: number): boolean {
   const table = PROGRESS_TABLES[kind];
-  const changed = getDb().prepare(`UPDATE ${table} SET status='error', error=? WHERE id=? AND status IN ('analyzing','pending')`).run(CANCELLED, id).changes;
+  const changed = getDb().prepare(`UPDATE ${table} SET status='error', error=? WHERE id=? AND status IN ('analyzing','pending')`).run(kind === "update" ? CANCELLED_UPDATE : CANCELLED, id).changes;
   abortRun(kind, id);
   return changed > 0;
 }
@@ -78,6 +80,7 @@ export const PROGRESS_TABLES = {
   log: "log_drafts",
   prep: "briefs",
   coach: "coach_sessions",
+  update: "pipeline_updates",
 } as const;
 
 export type ProgressKind = keyof typeof PROGRESS_TABLES;
