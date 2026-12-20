@@ -170,6 +170,23 @@ describe("the ledger", () => {
     assert.equal(l.items["CR-001"].closedAt, null);
   });
 
+  test("a note under Resolved about a finding the same run still lists is a partial fix: it stays open", () => {
+    const narrowed = parseReport(
+      "code",
+      "- **Run:** 2026-11-02 10:00\n\n## High\n\n### CR-001 — A\n- **Status:** Open (first seen 2026-11-01)\n\n## Resolved since last run\n\nNone fully. One finding was narrowed and stays open for what remains:\n\n- **CR-001:** the loop is fixed for imports (commit `727146e`).\n- **CR-002 — B** — resolved: the helper moved.\n"
+    );
+    const l = fold(undefined, run("2026-11-01", "### CR-001 — A\n- **Status:** New\n\n### CR-002 — B\n- **Status:** New"), narrowed);
+    assert.equal(l.items["CR-001"].status, "open", "listed as open in the same run");
+    assert.equal(l.items["CR-001"].closedAt, null);
+    assert.equal(l.items["CR-001"].closedNote, "");
+    assert.equal(l.items["CR-002"].status, "resolved", "not listed any more, and noted as resolved");
+    assert.equal(l.runs.at(-1)!.closed, 1, "the run closed one finding, not two");
+    // The page folds the report on disk over the ledger again: same answer.
+    const code = activityView(l, { code: narrowed }).agents.find((a) => a.info.key === "code")!;
+    assert.deepEqual(code.open.map((i) => i.id), ["CR-001"]);
+    assert.deepEqual(code.resolved.map((i) => i.id), ["CR-002"]);
+  });
+
   test("folding the same run twice changes nothing, and older runs never overwrite newer", () => {
     const first = run("2026-11-01", "### CR-001 — Old title\n- **Status:** New");
     const second = run("2026-11-02", "### CR-001 — New title\n- **Status:** Open");
